@@ -158,8 +158,10 @@ static bool readReleases(char* text) {
 
 // ---------------------------------------------------------------- the check
 static void startCheck(bool manual) {
+	const bool onPre = strchr(sVersion, '-') != nullptr;
 	char url[160];
-	snprintf(url, sizeof url, "https://api.github.com/repos/%s/releases?per_page=10", port::updateRepo());
+	if (onPre) snprintf(url, sizeof url, "https://api.github.com/repos/%s/releases?per_page=4", port::updateRepo());
+	else snprintf(url, sizeof url, "https://api.github.com/repos/%s/releases/latest", port::updateRepo());
 	sManual = manual;
 	sDownloadFailed = false;
 	if (port::netGetText(url)) {

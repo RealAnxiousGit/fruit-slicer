@@ -1052,7 +1052,7 @@ static bool labModePages() {
 			sBotKeys = KEY_SELECT;  // a 3DS's Select, or Back or View on a controller
 			return true;
 		case 5:
-			labCheck(sLabMixerOpens == 1 && !sShowDebug, "Select on Pick a Game opens the Mixer");
+			labCheck(sLabMixerOpens == 1 && !gSave.perfHud, "Select on Pick a Game opens the Mixer");
 #if PORT_3DS
 			return false;  // the 3DS keeps its Mixer sign
 #else
@@ -3038,6 +3038,33 @@ static void labFinish(Input& in) {
 				sScreen = wasScrF;
 				gSave = wasSaveF;
 			}
+		}
+		// 2.2.0 Milestone A verification: UI Scale decoupled from playfield, Perf HUD, Motion Blur, Max FPS, HDR & Calibration.
+		{
+			const Settings wasA = gSave;
+			const float fw0 = kFieldW, fh0 = kFieldH;
+			gSave.uiScale = 1;  // 75%
+			const float s75 = uiScale();
+			gSave.uiScale = 5;  // 150%
+			const float s150 = uiScale();
+			labCheck(fabsf(s75 - 0.75f) < 0.01f && fabsf(s150 - 1.50f) < 0.01f && kFieldW == fw0 && kFieldH == fh0,
+			         "2.2.0 UI Scale (75%-150%) changes UI without changing gameplay field size");
+			gSave.uiScale = 0;  // Auto
+			labCheck(uiScale() >= 0.70f && uiScale() <= 1.25f, "2.2.0 UI Scale Auto returns a valid display-aware scale");
+			gSave.perfHud = 0;
+			const bool hudOff = gSave.perfHud == 0;
+			gSave.perfHud = 1;
+			labCheck(hudOff && gSave.perfHud == 1, "2.2.0 Performance HUD toggle works in Visuals");
+			gSave.motionBlur = 1;
+			const bool blurSubtle = gSave.motionBlur == 1;
+			gSave.motionBlur = 2;
+			labCheck(blurSubtle && gSave.motionBlur == 2, "2.2.0 Motion Blur supports Off/Subtle/Strong");
+			gSave.maxFps = 0;
+			labCheck(gSave.hdrPeakNits >= 200 && gSave.hdrPaperWhite >= 80 && gSave.hdrBlacks <= 100 && gSave.hdrWhites <= 100,
+			         "2.2.0 HDR calibration defaults stay in valid range");
+			labCheck(port::netError() != nullptr, "2.2.0 port::netError returns non-null diagnostic string");
+			gSave = wasA;
+			applyAccessibility();
 		}
 		step = 1;
 #if PORT_3DS

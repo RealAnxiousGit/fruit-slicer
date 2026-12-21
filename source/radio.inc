@@ -530,7 +530,7 @@ static void updateRadio(const Input& in, bool wasTouching) {
 		audio::click();
 		sRadioDropOpen = false;
 		sRadioTyping = true;
-		port::textStart(sRadioQuery, 24);
+		port::textStart(sRadioQuery, 24, false, "Search tracks...");
 		return;
 	}
 	if (in.down & KEY_B) {
@@ -638,7 +638,7 @@ static void updateRadio(const Input& in, bool wasTouching) {
 		if (radioHit(searchBtn, in.tx, in.ty)) {
 			audio::click();
 			sRadioTyping = true;
-			port::textStart(sRadioQuery, 24);
+			port::textStart(sRadioQuery, 24, false, "Search tracks...");
 			return;
 		}
 		if (in.ty >= 66 && in.ty <= 234) {

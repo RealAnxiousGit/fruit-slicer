@@ -98,6 +98,14 @@ void saveDefaults(bool keepScores, int section) {
 		gSave.transitions = 1;
 		gSave.seasonalOff = 0;
 		gSave.oscStyle = 0;
+		gSave.perfHud = 0;
+		gSave.motionBlur = 0;
+		gSave.maxFps = 0;
+		gSave.hdrOn = 0;
+		gSave.hdrPeakNits = 400;
+		gSave.hdrPaperWhite = 200;
+		gSave.hdrBlacks = 50;
+		gSave.hdrWhites = 50;
 		PORT_RESET_VISUALS
 	}
 	if (section == SEC_ALL || section == SEC_GAMEPLAY) {
@@ -117,7 +125,8 @@ void saveDefaults(bool keepScores, int section) {
 	}
 	if (section == SEC_ALL || section == SEC_ACCESS) {
 		gSave.shake = 100;
-		gSave.uiScale = 0;
+		gSave.uiScale = 0;  // 0 = Auto (display-aware)
+		gSave.uiScaleMigrated = 1;
 		gSave.colorBlind = 0;
 		gSave.highContrast = gSave.largeText = gSave.calmFx = 0;
 		gSave.sliceAssist = gSave.captions = gSave.sliceNoHold = 0;
@@ -137,7 +146,11 @@ void saveDefaults(bool keepScores, int section) {
 			gSave.mythicsUnlocked = 0;
 			gSave.maxJuggleAir = 0;
 			gSave.achFlags = gSave.achFlags2 = 0;
+			gSave.radioFavs[0] = gSave.radioFavs[1] = 0;
 		}
+		gSave.rawMouse = 0;
+		gSave.audioLatency = 0;
+		gSave.lbPlatform = 0;
 	}
 }
 
@@ -192,7 +205,8 @@ static bool readSave(const char* path) {
 		if (n < 8u + size + 4u) return false;
 		memcpy(&sum, buf + 8 + size, 4);
 		if (sum != checksum(buf + 8, size)) return false;
-		// A shorter save (an older 1.x) keeps the defaults for what it lacks; a longer one is cut.
+		// A shorter save (an older 1.x/2.x) keeps the defaults for what it lacks; a longer one is cut.
+		if (size < offsetof(Settings, uiScaleMigrated) + 1) gSave.uiScaleMigrated = 0;
 		memcpy((void*)&gSave, buf + 8, size < sizeof(Settings) ? size : sizeof(Settings));
 		return true;
 	}
@@ -284,7 +298,27 @@ void saveLoad() {
 	gSave.stickStyle &= 1;
 	if (gSave.snapAssist > 2) gSave.snapAssist = 1;
 	gSave.vibration &= 1;
-	if (gSave.uiScale > 2) gSave.uiScale = 0;
+	if (!gSave.uiScaleMigrated) {
+		// Pre-2.2.0 uiScale was 0=100%, 1=125%, 2=150%; map to 0=Auto, 1=75%, 2=85%, 3=100%, 4=125%, 5=150%.
+		const u8 old = gSave.uiScale;
+		gSave.uiScale = (old <= 2) ? (u8)(old + 3) : 0;
+		gSave.uiScaleMigrated = 1;
+	}
+	if (gSave.uiScale > 5) gSave.uiScale = 0;
+#if PORT_3DS
+	if (gSave.uiScale != 0 && gSave.uiScale != 3 && gSave.uiScale != 4) gSave.uiScale = 3;
+#endif
+	gSave.perfHud &= 1;
+	if (gSave.motionBlur > 2) gSave.motionBlur = 0;
+	if (gSave.maxFps > 6) gSave.maxFps = 0;
+	gSave.hdrOn &= 1;
+	if (gSave.hdrPeakNits < 200 || gSave.hdrPeakNits > 2000) gSave.hdrPeakNits = 400;
+	if (gSave.hdrPaperWhite < 80 || gSave.hdrPaperWhite > 500) gSave.hdrPaperWhite = 200;
+	if (gSave.hdrBlacks > 100) gSave.hdrBlacks = 50;
+	if (gSave.hdrWhites > 100) gSave.hdrWhites = 50;
+	gSave.rawMouse &= 1;
+	if (gSave.audioLatency > 2) gSave.audioLatency = 0;
+	if (gSave.lbPlatform > 4) gSave.lbPlatform = 0;
 	gSave.colorBlind &= 3;
 	gSave.highContrast &= 1;
 	gSave.largeText &= 1;

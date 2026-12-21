@@ -56,6 +56,14 @@ void beginBottom();
 // wide window reaches left of and above the signs. beginCorner draws in those units anywhere in the window.
 void windowArea(float* x, float* y, float* w, float* h);
 bool isPortrait();
+void setInterpAlpha(float a);
+float interpAlpha();
+float displayAutoUiScale();
+float menuUiScale();
+void setMenuUiScale(float s);
+bool hdrActive();
+float hdrPeakScale();
+float hdrPaperScale();
 void beginCorner();
 void topToCorner(float x, float y, float* cx, float* cy);  // a point on the picture side, in beginCorner's units (not the 3DS)
 #if !PORT_3DS

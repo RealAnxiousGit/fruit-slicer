@@ -40,7 +40,7 @@ extern "C" u32 __stacksize__ = 96 * 1024;
 #include "custom_music.h"
 #endif
 
-#define VERSION_STRING "2.1.0"
+#define VERSION_STRING "2.2.0"
 
 #if PORT_TWO_SCREENS
 static constexpr float kSlideTop = 400, kSlideBottom = 320;
@@ -52,7 +52,7 @@ enum Screen {
 	SCREEN_LOADING, SCREEN_TITLE, SCREEN_MODES, SCREEN_OPTIONS, SCREEN_SECTION, SCREEN_CREDITS, SCREEN_HOWTO, SCREEN_GUIDES, SCREEN_SHOP,
 	SCREEN_RECORDS, SCREEN_APPEARANCE, SCREEN_RADIO, SCREEN_ACHIEVEMENTS, SCREEN_MODS,
 	SCREEN_JOURNAL, SCREEN_STATS, SCREEN_BEAT, SCREEN_BEATTOOL, SCREEN_UPDATE,
-	SCREEN_GAME, SCREEN_PAUSE, SCREEN_RESULT, SCREEN_BENCH, SCREEN_PASS_TURN, SCREEN_PASS_BOARD, SCREEN_LATENCY, SCREEN_BOSS_TEST, SCREEN_COUNT
+	SCREEN_GAME, SCREEN_PAUSE, SCREEN_RESULT, SCREEN_BENCH, SCREEN_HDR_CALIBRATE, SCREEN_PASS_TURN, SCREEN_PASS_BOARD, SCREEN_LATENCY, SCREEN_BOSS_TEST, SCREEN_COUNT
 };
 
 static Screen sScreen = SCREEN_LOADING;
@@ -70,7 +70,7 @@ static int sBossTestDiff = DIFF_NORMAL;
 static int sBossTestPreset = 0;
 static int sBossTestBoss = BOSS_MELON;
 #endif
-static bool sShowDebug = false;
+// Performance HUD is now controlled by gSave.perfHud (Options -> Visuals).
 static bool sSuspended = false;
 static bool sNoSound = false;
 static float sTime = 0;
@@ -1374,7 +1374,7 @@ static void drawCut(Screen screen, bool corner = false) {
 // ---------------------------------------------------------------- settings rows
 enum RowKind { ROW_SLIDER, ROW_CHOICE, ROW_ACTION, ROW_PAGE };  // a page row opens the section numbered by its lo
 enum SectionId { SID_AUDIO, SID_VISUALS, SID_VISUALS_MORE, SID_GAMEPLAY, SID_GAMEPLAY_MORE, SID_ACCESS, SID_ACCESS_MORE, SID_DATA, SID_STREETPASS, SID_DEV, SID_MIXER, SID_PASS };
-enum RowAction { ACT_NONE, ACT_RESET_AUDIO, ACT_RESET_VISUALS, ACT_RESET_GAMEPLAY, ACT_RESET_SCORES, ACT_RESET_LB_NAME, ACT_RESET_ALL, ACT_SPEED_TEST, ACT_APPLY_DISPLAY, ACT_RESET_DISPLAY, ACT_RESET_ACCESS, ACT_RESET_CONTROLS, ACT_DEV_ADD_COINS, ACT_DEV_CLEAR_COINS, ACT_DEV_NEXT_DAY, ACT_CHECK_UPDATES, ACT_PASS_NAME, ACT_PASS_START, ACT_LATENCY, ACT_SP_MSG, ACT_SP_SYNC };
+enum RowAction { ACT_NONE, ACT_RESET_AUDIO, ACT_RESET_VISUALS, ACT_RESET_GAMEPLAY, ACT_RESET_SCORES, ACT_RESET_LB_NAME, ACT_RESET_ALL, ACT_SPEED_TEST, ACT_APPLY_DISPLAY, ACT_RESET_DISPLAY, ACT_RESET_ACCESS, ACT_RESET_CONTROLS, ACT_DEV_ADD_COINS, ACT_DEV_CLEAR_COINS, ACT_DEV_NEXT_DAY, ACT_CHECK_UPDATES, ACT_PASS_NAME, ACT_PASS_START, ACT_LATENCY, ACT_SP_MSG, ACT_SP_SYNC, ACT_HDR_CALIBRATE };
 
 struct Row {
 	RowKind kind;
@@ -1533,6 +1533,8 @@ static const char* const kShadowNames[] = {"Off", "Simple", "Soft"};
 static const char* const kBloomNames[] = {"Off", "Low", "High"};
 static const char* const kScaleNames[] = {"75%", "100%", "125%"};
 #endif
+static const char* const kMaxFpsNames[] = {"Display (Hz-3)", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Unlimited"};
+static const char* const kMotionBlurNames[] = {"Off", "Subtle", "Strong"};
 
 // Each section shows the rows people change most, and ends in an Advanced page for the fine tuning and resets.
 static const Row kVisualRows[] = {
@@ -1556,8 +1558,13 @@ static Row kVisualMoreRows[] = {
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
 	{ROW_CHOICE, "Resolution", &port::gResChoice, 0, 0, port::gResNames, 0, 0, ACT_NONE, "Window size, or the screen mode", "in Fullscreen."},
 	{ROW_ACTION, "Apply", nullptr, 0, 0, nullptr, 0, 0, ACT_APPLY_DISPLAY, "Tries the mode and resolution.", "Undone in 10 seconds unless kept."},
-	{ROW_CHOICE, "V-Sync", &gSave.vsync, 0, 1, kOffOn, 0, 0, ACT_NONE, "Waits for the screen: no tearing.", "Works on 60 and 120 Hz screens."},
+	{ROW_CHOICE, "V-Sync", &gSave.vsync, 0, 1, kOffOn, 0, 0, ACT_NONE, "Syncs to display refresh rate.", "Pair with Display (Hz-3) for VRR."},
+	{ROW_CHOICE, "Max Framerate", &gSave.maxFps, 0, 6, kMaxFpsNames, 0, 0, ACT_NONE, "Caps render rate (works with V-Sync).", "Display (Hz-3) stays in G-Sync/FreeSync."},
+	{ROW_CHOICE, "High Dynamic Range", &gSave.hdrOn, 0, 1, kOffOn, 0, 0, ACT_NONE, "HDR highlights on DirectX/Vulkan.", "Requires HDR enabled in OS settings."},
+	{ROW_ACTION, "Calibrate HDR", nullptr, 0, 0, nullptr, 0, 0, ACT_HDR_CALIBRATE, "Tune Peak Nits, Paper White,", "Blacks and Whites for your monitor."},
 #endif
+	{ROW_CHOICE, "Motion Blur", &gSave.motionBlur, 0, 2, kMotionBlurNames, 0, 0, ACT_NONE, "Subtle: 60Hz+ smoothing.", "Strong: best below 60Hz."},
+	{ROW_CHOICE, "Performance HUD", &gSave.perfHud, 0, 1, kOffOn, 0, 0, ACT_NONE, "Shows FPS, memory and renderer.", "Replaces the old Select hotkey."},
 #if PORT_HAS_DISPLAY && !PORT_WEB  // a browser only has WebGL
 	{ROW_CHOICE, "Renderer", &gSave.renderer, 0, (u8)(kRendererCount - 1), kRendererNames, 0, 0, ACT_NONE, "How the game draws. Takes effect", "the next time the game starts."},
 #endif
@@ -1645,11 +1652,11 @@ static const Row kDevRows[] = {
 };
 #endif
 
-static const char* const kUiScaleNames[] = {"100%", "125%", "150%"};
+static const char* const kUiScaleNames[] = {"Auto", "75%", "85%", "100%", "125%", "150%"};
 static const char* const kColorBlindNames[] = {"Off", "Red-Blind", "Green-Blind", "Blue-Blind"};
 static const char* const kGameSpeedNames[] = {"100%", "85%", "70%"};
 static const Row kAccessRows[] = {
-	{ROW_CHOICE, "UI Scale", &gSave.uiScale, 0, PORT_3DS ? 1 : 2, kUiScaleNames, 0, 0, ACT_NONE, "Makes the score bar and the", "words during a game bigger."},
+	{ROW_CHOICE, "UI Scale", &gSave.uiScale, 0, PORT_3DS ? 4 : 5, kUiScaleNames, 0, 0, ACT_NONE, "Auto fits 1080p, 1440p, 4K & phones.", "Gameplay fruit size never changes."},
 	{ROW_CHOICE, "Larger Text", &gSave.largeText, 0, 1, kOffOn, 0, 0, ACT_NONE, "All text one step bigger.", ""},
 	{ROW_CHOICE, "High Contrast", &gSave.highContrast, 0, 1, kOffOn, 0, 0, ACT_NONE, "Dark board, solid signs,", "outlined text and fruit."},
 	{ROW_CHOICE, "Colour-blind Mode", &gSave.colorBlind, 0, 3, kColorBlindNames, 0, 0, ACT_NONE, "Bombs get a spiky dashed ring,", "and warning colours change."},
@@ -1832,6 +1839,9 @@ static bool rowDisabled(const Row& r) {
 	if (passRowPlayer(r) >= passCount()) return true;  // this name's player isn't in the game
 #if PORT_HAS_DISPLAY
 	if (r.value == &port::gResChoice) return gSave.windowMode == 1;  // borderless always matches the desktop
+#if !PORT_ANDROID && !PORT_WEB
+	if (r.value == &gSave.hdrOn || r.action == ACT_HDR_CALIBRATE) return !port::hdrSupported();
+#endif
 #endif
 	return r.value == &gSave.depth && !gHas3dScreen;
 }
@@ -1880,10 +1890,12 @@ static void rowValueText(const Row& r, char* buf, size_t size) {
 void applyAccessibility() {
 	gfx::gHighContrast = gSave.highContrast != 0;
 	gfx::gTextBoost = gSave.largeText ? 1.12f : 1.0f;
+	gfx::setMenuUiScale(uiScale());
 }
 float uiScale() {
-	static const float k[] = {1, 1.25f, 1.5f};
-	return k[gSave.uiScale < 3 ? gSave.uiScale : 0];
+	if (gSave.uiScale == 0) return gfx::displayAutoUiScale();
+	static const float k[] = {1.0f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f};
+	return k[gSave.uiScale <= 5 ? gSave.uiScale : 0];
 }
 float gameSpeedScale() {
 	static const float k[] = {1, 0.85f, 0.7f};
@@ -1913,6 +1925,9 @@ static void changedSetting(const Row& r) {
 #if PORT_HAS_DISPLAY
 	if (r.value == &gSave.windowMode) refreshResolutions();
 	if (r.value == &gSave.vsync) port::applyVsync();
+#if !PORT_ANDROID && !PORT_WEB
+	if (r.value == &gSave.hdrOn) port::applyHdr();
+#endif
 	if (r.value == &gSave.preset) {
 		port::applyPreset(gSave.preset);
 	} else if (r.value == &gSave.texQuality || r.value == &gSave.shadowQuality || r.value == &gSave.ambientOcc || r.value == &gSave.bloom ||
@@ -1966,7 +1981,7 @@ static void rowAction(int index, const Row& r) {
 		sPassTyping = passRowPlayer(r);
 		sSpTypingMsg = false;
 		sNameFocus = 0;
-		port::textStart(sPassNames[sPassTyping], kPassNameLen);
+		port::textStart(sPassNames[sPassTyping], kPassNameLen, false, "Player name");
 		return;
 	}
 	if (r.action == ACT_SP_MSG) {
@@ -1974,7 +1989,7 @@ static void rowAction(int index, const Row& r) {
 		sPassTyping = -1;
 		sSpTypingMsg = true;
 		sNameFocus = 0;
-		port::textStart(gSave.streetPassMsg, streetpass::kMsgMax);
+		port::textStart(gSave.streetPassMsg, streetpass::kMsgMax, false, "StreetPass greeting");
 		return;
 	}
 	if (r.action == ACT_SP_SYNC) {
@@ -1995,6 +2010,14 @@ static void rowAction(int index, const Row& r) {
 		fadeThen(startLatencyTest);
 		return;
 	}
+#if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
+	if (r.action == ACT_HDR_CALIBRATE) {
+		audio::click();
+		sFocus[SCREEN_HDR_CALIBRATE] = 0;
+		goTo(SCREEN_HDR_CALIBRATE, 1);
+		return;
+	}
+#endif
 #if PORT_3DS
 	if (r.action == ACT_SPEED_TEST) {
 		audio::click();
@@ -4458,7 +4481,7 @@ static void drawUpdateSign() {
 		case update::FAILED:
 			head = "No Update";
 			l1 = update::failedDownload() ? "The download didn't finish." : "GitHub didn't answer.";
-			l2 = update::failedDownload() ? "Nothing was changed." : "Check the connection and try again.";
+			l2 = (port::netError() && port::netError()[0]) ? port::netError() : (update::failedDownload() ? "Nothing was changed." : "Check the connection and try again.");
 			break;
 		default: break;
 	}
@@ -5318,7 +5341,7 @@ static void onResultEntered() {
 #ifndef AUTOTEST
 		sLbTypingName = true;
 		sLbNameFocus = 0;
-		port::textStart("", 6);
+		port::textStart("", 6, false, "Player name");
 		return;
 #else
 		lb::fetch(sGame.mode, endless);
@@ -5368,6 +5391,110 @@ static const char* lbShortPlatform(const char* p) {
 #if defined(DEV_TOOLS) && defined(BOSS_TEST_APP)
 static void drawBossTestTop();
 #endif
+
+static void drawHdrCalibrateTop() {
+	gfx::setDepth(0.2f);
+	gfx::rect(0, 0, 400, 240, rgba(8, 8, 12, 255));
+	gfx::text("HDR CALIBRATION", 200, 12, 0.50f, COL_ACCENT, ALIGN_CENTER);
+	const int bStep = (int)clampf(4 + (gSave.hdrBlacks / 100.0f) * 28.0f, 0, 40);
+	gfx::rect(28, 52, 108, 72, rgba(0, 0, 0, 255));
+	gfx::rect(52, 72, 60, 32, rgba((u8)bStep, (u8)bStep, (u8)bStep, 255));
+	gfx::text("BLACKS", 82, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
+	const int pwVal = (int)clampf(140 + (gSave.hdrPaperWhite - 80) * 0.25f, 120, 255);
+	gfx::rect(146, 52, 108, 72, rgba(40, 44, 52, 255));
+	gfx::rect(166, 68, 68, 40, rgba((u8)pwVal, (u8)pwVal, (u8)pwVal, 255));
+	gfx::text("PAPER WHITE", 200, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
+	gfx::rect(264, 52, 108, 72, rgba(220, 220, 225, 255));
+	const int wStep = (int)clampf(235 + (gSave.hdrWhites / 100.0f) * 20.0f, 220, 255);
+	gfx::rect(288, 72, 60, 32, rgba((u8)wStep, (u8)wStep, (u8)wStep, 255));
+	gfx::text("WHITES / PEAK", 318, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
+	char info[96];
+	snprintf(info, sizeof info, "Peak %u nits  Paper White %u nits  %s", (unsigned)gSave.hdrPeakNits, (unsigned)gSave.hdrPaperWhite, gfx::hdrActive() ? "HDR ACTIVE" : "SDR PREVIEW");
+	fitText(info, 200, 166, 0.34f, 360, COL_DIM, ALIGN_CENTER);
+	gfx::text("Adjust until inner squares are barely visible.", 200, 192, 0.32f, COL_CREAM, ALIGN_CENTER);
+}
+
+static void drawHdrCalibrateBottom() {
+	drawMenuBack();
+	drawHeader("HDR Calibrate");
+	char line[64];
+	const int sel = sFocus[SCREEN_HDR_CALIBRATE];
+	const char* labels[5] = {"Peak Nits", "Paper White", "Blacks", "Whites", "Reset Defaults"};
+	for (int i = 0; i < 5; i++) {
+		const float y = 58.0f + i * 32.0f;
+		const bool foc = (sel == i);
+		gfx::sign(foc ? sprites_plank_focus_idx : sprites_plank_idx, 24, y, 272, 26, foc ? COL_ACCENT : COL_PLANK);
+		gfx::text(labels[i], 36, y + 6, 0.34f, foc ? WHITE : COL_CREAM);
+		if (i == 0) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrPeakNits);
+		else if (i == 1) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrPaperWhite);
+		else if (i == 2) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrBlacks);
+		else if (i == 3) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrWhites);
+		else line[0] = 0;
+		if (line[0]) gfx::text(line, 282, y + 6, 0.34f, foc ? WHITE : COL_ACCENT, ALIGN_RIGHT);
+	}
+}
+
+static void updateHdrCalibrate(const Input& in) {
+	if (in.down & KEY_B) {
+		audio::click();
+		saveWrite();
+		goTo(SCREEN_SECTION, -1);
+		return;
+	}
+	int& sel = sFocus[SCREEN_HDR_CALIBRATE];
+	if (in.repeat & KEY_UP) { sel = (sel + 4) % 5; audio::click(); }
+	if (in.repeat & KEY_DOWN) { sel = (sel + 1) % 5; audio::click(); }
+	int dir = 0;
+	if (in.repeat & KEY_LEFT) dir = -1;
+	if (in.repeat & KEY_RIGHT) dir = 1;
+	if (dir != 0) {
+		if (sel == 0) gSave.hdrPeakNits = (u16)clampf(gSave.hdrPeakNits + dir * 50, 200, 2000);
+		else if (sel == 1) gSave.hdrPaperWhite = (u16)clampf(gSave.hdrPaperWhite + dir * 10, 80, 500);
+		else if (sel == 2) gSave.hdrBlacks = (u8)clampf(gSave.hdrBlacks + dir * 5, 0, 100);
+		else if (sel == 3) gSave.hdrWhites = (u8)clampf(gSave.hdrWhites + dir * 5, 0, 100);
+		audio::click();
+		sDirty = true;
+	}
+	if ((in.down & KEY_A) && sel == 4) {
+		gSave.hdrPeakNits = 400;
+		gSave.hdrPaperWhite = 200;
+		gSave.hdrBlacks = 50;
+		gSave.hdrWhites = 50;
+		audio::play(SFX_GOLD, 0.7f);
+		sDirty = true;
+	}
+	if (in.touching && !sWasTouching) {
+		if (in.tx >= 4 && in.tx <= 46 && in.ty >= 4 && in.ty <= 36) {
+			audio::click();
+			saveWrite();
+			goTo(SCREEN_SECTION, -1);
+			return;
+		}
+		for (int i = 0; i < 5; i++) {
+			const float y = 58.0f + i * 32.0f;
+			if (in.tx >= 24 && in.tx <= 296 && in.ty >= y && in.ty <= y + 26) {
+				sel = i;
+				if (i == 4) {
+					gSave.hdrPeakNits = 400;
+					gSave.hdrPaperWhite = 200;
+					gSave.hdrBlacks = 50;
+					gSave.hdrWhites = 50;
+					audio::play(SFX_GOLD, 0.7f);
+					sDirty = true;
+				} else {
+					const int side = in.tx < 180 ? -1 : 1;
+					if (i == 0) gSave.hdrPeakNits = (u16)clampf(gSave.hdrPeakNits + side * 50, 200, 2000);
+					else if (i == 1) gSave.hdrPaperWhite = (u16)clampf(gSave.hdrPaperWhite + side * 10, 80, 500);
+					else if (i == 2) gSave.hdrBlacks = (u8)clampf(gSave.hdrBlacks + side * 5, 0, 100);
+					else if (i == 3) gSave.hdrWhites = (u8)clampf(gSave.hdrWhites + side * 5, 0, 100);
+					audio::click();
+					sDirty = true;
+				}
+				break;
+			}
+		}
+	}
+}
 
 static void drawTopContent(Screen screen) {
 	char buf[48];
@@ -5893,6 +6020,9 @@ static void drawTopContent(Screen screen) {
 			}
 			break;
 		}
+		case SCREEN_HDR_CALIBRATE:
+			drawHdrCalibrateTop();
+			break;
 #if PORT_3DS
 		case SCREEN_BENCH:
 			if (!sBenchDone) {
@@ -6513,6 +6643,9 @@ static void drawBottomContent(Screen screen) {
 			}
 			break;
 		}
+		case SCREEN_HDR_CALIBRATE:
+			drawHdrCalibrateBottom();
+			break;
 #if PORT_3DS
 		case SCREEN_BENCH:
 			if (!sBenchDone) {
@@ -6672,7 +6805,7 @@ static void updateFrame(const Input& in, bool wasTouching) {
 #endif
 	// On Pick a Game, Select opens the Mixer instead.
 	// In Orchard Blast and Boss Rush, Select opens the Inventory.
-	if ((in.down & KEY_SELECT) && sScreen != SCREEN_MODES && !((sScreen == SCREEN_GAME || sScreen == SCREEN_PAUSE) && sGame.orchardLike())) sShowDebug = !sShowDebug;
+	// Performance HUD is now a toggleable setting in Options -> Visuals (gSave.perfHud).
 	if (sSuspended) {
 		sSuspended = false;
 		pauseGame();
@@ -7474,7 +7607,7 @@ static void updateFrame(const Input& in, bool wasTouching) {
 				if (sResultBoard && !gSave.leaderboardName[0]) {
 					sLbTypingName = true;
 					sLbNameFocus = 0;
-					port::textStart("", 6);
+					port::textStart("", 6, false, "Player name");
 				} else if (sResultBoard && (lb::view().status == lb::STATUS_IDLE || lb::view().status == lb::STATUS_OFFLINE)) {
 					lb::fetch(sGame.mode, false);
 				}
@@ -7488,6 +7621,9 @@ static void updateFrame(const Input& in, bool wasTouching) {
 #endif
 			break;
 		}
+		case SCREEN_HDR_CALIBRATE:
+			updateHdrCalibrate(in);
+			break;
 #if PORT_3DS
 		case SCREEN_BENCH:
 			benchUpdate(in);
@@ -7509,6 +7645,7 @@ static void drawStickPoint();
 [[maybe_unused]] static void drawMenuStickPoint();
 #if PORT_TWO_SCREENS
 static void drawFrame() {
+	gfx::setMenuUiScale(uiScale());
 	float e = sSlideT * sSlideT * (3 - 2 * sSlideT);  // eases in and out
 	gHudPaused = hudShouldHide();  // hide HUD/slots behind Pause, Result, or Inventory
 	beginHighlightFrame();
@@ -7532,7 +7669,7 @@ static void drawFrame() {
 			gfx::setDepth(0);
 			gfx::rect(0, 0, 400, 240, rgba(0, 0, 0, (u8)(clampf(sFade, 0, 1) * 255)));
 		}
-		if (sShowDebug) drawDebug();
+		if (gSave.perfHud) drawDebug();
 		gfx::setDepth(1.5f);
 		drawAchToast(0, 0, 400);
 	}
@@ -7558,6 +7695,7 @@ static bool showsField(Screen s) { return s == SCREEN_GAME || s == SCREEN_PAUSE 
 
 // One screen: the board, then the field and its score sign if a game is on, then the menu layout on top.
 static void drawFrame() {
+	gfx::setMenuUiScale(uiScale());
 	float e = sSlideT * sSlideT * (3 - 2 * sSlideT);
 	if (sScreen == SCREEN_RADIO && sRadioOsc && !sSliding) {
 		beginHighlightFrame();

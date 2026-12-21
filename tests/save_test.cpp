@@ -74,7 +74,7 @@ int main() {
 	CHECK(gSave.depth == 60 && gSave.shake == 70 && gSave.bgDetail == 1 && gSave.detail == 0 && gSave.sliceStyle == 1 && gSave.transitions == 0);
 	CHECK(gSave.stylus == 33 && gSave.difficulty == 3 && gSave.fruitSpeed == 80 && gSave.bombs == 20);
 	CHECK(gSave.forgiveness == 90 && gSave.frenzyDrain == 10 && gSave.misses == 5);
-	CHECK(gSave.coins == 0 && gSave.ownedThemes == 1 && gSave.uiScale == 0 && gSave.snapAssist == 1 && gSave.stickSpeed == 50);
+	CHECK(gSave.coins == 0 && gSave.ownedThemes == 1 && gSave.uiScale == 0 && gSave.uiScaleMigrated == 1 && gSave.snapAssist == 1 && gSave.stickSpeed == 50);
 #ifndef TEST_3DS_LAYOUT
 	CHECK(gSave.renderer == 2 && gSave.vsync == 1 && gSave.preset == 3 && gSave.hwChecked == 1);
 #endif
@@ -161,6 +161,29 @@ int main() {
 	CHECK(gSave.best[0] == 0 && gSave.seenRoom50Cutscene == 1);
 	saveDefaults(false, SEC_ALL);
 	CHECK(gSave.coins == 42 && gSave.ownedTrails == 0x7 && gSave.best[0] == 0 && gSave.seenRoom50Cutscene == 0);
+
+	printf("9. Pre-2.2.0 uiScale migration & 2.2.0 defaults\n");
+	{
+		saveDefaults(false, SEC_ALL);
+		CHECK(gSave.uiScale == 0 && gSave.uiScaleMigrated == 1);
+		CHECK(gSave.perfHud == 0 && gSave.motionBlur == 0 && gSave.maxFps == 0);
+		CHECK(gSave.hdrOn == 0 && gSave.hdrPeakNits == 400 && gSave.hdrPaperWhite == 200 && gSave.hdrBlacks == 50 && gSave.hdrWhites == 50);
+		gSave.uiScale = 1;  // old 125%
+		const u16 pre22 = (u16)offsetof(Settings, perfHud);
+		char b[300];
+		path(b, "save.bin");
+		FILE* f = fopen(b, "wb");
+		u32 magic = 0x35534C46, sum = fnv((const u8*)&gSave, pre22);
+		u16 head[2] = {1, pre22};
+		fwrite(&magic, 4, 1, f);
+		fwrite(head, 4, 1, f);
+		fwrite(&gSave, pre22, 1, f);
+		fwrite(&sum, 4, 1, f);
+		fclose(f);
+		saveLoad();
+		CHECK(gSave.uiScale == 4 && gSave.uiScaleMigrated == 1);  // migrated 125% -> index 4
+		CHECK(gSave.perfHud == 0 && gSave.motionBlur == 0 && gSave.hdrPeakNits == 400);
+	}
 
 	char cmd[300];
 	snprintf(cmd, sizeof cmd, "rm -rf %s", sDir);

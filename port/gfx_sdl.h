@@ -29,7 +29,11 @@ extern bool gVsyncOn;       // V-Sync is keeping time, so the main loop can trus
 void displayStart();        // the saved display mode, once the renderer exists
 void toggleFullscreen();    // F11 and Alt+Enter
 void toggleOverlay();       // F3
-void drawOverlay();         // the F3 readout, last thing before a frame is shown
+void drawOverlay();         // the F3 / Performance HUD readout, last thing before a frame is shown
+float displayRefreshHz();
+int maxFpsTarget();         // 0 = Unlimited, otherwise target FPS (incl. Display Hz - 3)
+bool hdrSupported();        // true on DirectX/Vulkan when OS HDR is enabled on the active display
+void applyHdr();            // refreshes HDR state / notifies restart if renderer colorspace changed
 }  // namespace port
 namespace port {
 void setNotice(const char* text);
@@ -41,6 +45,7 @@ void reloadAllTextures();  // after render device/target reset
 void ensureTextures();     // reload only if any core sheet was lost
 void syncWindowSize();     // refresh cached window/safe-area dimensions on resize or rotation
 float renderScaleNow();    // what Render Scale is drawing at this frame
+bool hdrActive();
 }  // namespace gfx
 namespace m3dport {
 void reloadTextures();

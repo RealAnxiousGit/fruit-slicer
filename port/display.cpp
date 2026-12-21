@@ -181,22 +181,56 @@ void displayDiscard() {
 	resolutionCount();
 }
 
-// The game runs 60 steps a second. On a 60 Hz screen V-Sync shows each one; at 120 Hz, each one twice.
-// Any other rate (or V-Sync off) is paced by a timer.
+float displayRefreshHz() {
+	const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display());
+	return mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0f;
+}
+
+int maxFpsTarget() {
+#if PORT_WEB
+	return 0;  // browser requestAnimationFrame paces itself
+#else
+	static const int kCaps[] = {0, 60, 120, 144, 165, 240, 0};
+	const int idx = gSave.maxFps <= 6 ? gSave.maxFps : 0;
+	if (idx == 0) {
+		const int hz = (int)(displayRefreshHz() + 0.5f);
+		return hz > 63 ? (hz - 3) : 60;
+	}
+	return kCaps[idx];
+#endif
+}
+
+bool hdrSupported() {
+#if PORT_ANDROID || PORT_WEB
+	return false;
+#else
+	const char* name = gfx::renderer() ? SDL_GetRendererName(gfx::renderer()) : nullptr;
+	if (!name) return false;
+	const bool apiOk = strcmp(name, "direct3d11") == 0 || strcmp(name, "direct3d12") == 0 || strcmp(name, "vulkan") == 0;
+	if (!apiOk) return false;
+	const SDL_PropertiesID props = SDL_GetDisplayProperties(display());
+	return props != 0 && SDL_GetBooleanProperty(props, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false);
+#endif
+}
+
+void applyHdr() {
+	if (!hdrSupported()) return;
+	// Full HDR swapchain colorspace is negotiated at renderer creation; notify player when toggling live.
+	if (gSave.hdrOn != (gfx::hdrActive() ? 1 : 0)) {
+		setNotice("Restart the game to apply HDR mode.");
+	}
+}
+
+// V-Sync uses interval 1 (native monitor refresh rate, e.g. 144 Hz). Max Framerate stays active alongside
+// V-Sync so FreeSync / G-Sync users can cap at Display (Hz - 3) cleanly.
 void applyVsync() {
 	SDL_Renderer* r = gfx::renderer();
 	if (!r) return;
 #if PORT_WEB
-	gVsyncOn = false;  // the browser paces its own frames; the game's timer keeps it at 60 steps a second
+	gVsyncOn = false;
 	return;
 #endif
-	const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display());
-	float hz = mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60;
-	int interval = 0;
-	if (gSave.vsync && !SDL_getenv("FRUIT_SLICER_NO_VSYNC")) {
-		if (hz > 58 && hz < 62) interval = 1;
-		else if (hz > 118 && hz < 122) interval = 2;
-	}
+	int interval = (gSave.vsync && !SDL_getenv("FRUIT_SLICER_NO_VSYNC")) ? 1 : 0;
 #ifdef AUTOTEST
 	interval = 0;
 #endif
@@ -245,13 +279,15 @@ void toggleFullscreen() {
 	saveWrite();
 }
 
-// ---------------------------------------------------------------- F3 readout
-static bool sOverlay;
+// ---------------------------------------------------------------- Performance HUD (F3 / Options -> Visuals)
 static int sFrames;
 static Uint64 sFrom;
-static char sOverlayText[96];
+static char sOverlayText[112];
 
-void toggleOverlay() { sOverlay = !sOverlay; }
+void toggleOverlay() {
+	gSave.perfHud = gSave.perfHud ? 0 : 1;
+	saveWrite();
+}
 
 static unsigned memoryMb() {
 #if PORT_WEB
@@ -278,11 +314,11 @@ void drawOverlay() {
 		int w = 0, h = 0;
 		SDL_GetCurrentRenderOutputSize(gfx::renderer(), &w, &h);
 		const char* name = SDL_GetRendererName(gfx::renderer());
-		snprintf(sOverlayText, sizeof sOverlayText, "%.0f FPS  %u MB  %s  %dx%d%s", fps, memoryMb(), name ? name : "?", w, h, gVsyncOn ? "  vsync" : "");
+		snprintf(sOverlayText, sizeof sOverlayText, "%.0f FPS  %u MB  %s  %dx%d%s%s", fps, memoryMb(), name ? name : "?", w, h, gVsyncOn ? "  vsync" : "", gfx::hdrActive() ? "  HDR" : "");
 		sFrames = 0;
 		sFrom = now;
 	}
-	if (!sOverlay) return;
+	if (!gSave.perfHud) return;
 	SDL_Renderer* r = gfx::renderer();
 	SDL_SetRenderClipRect(r, nullptr);
 	SDL_SetRenderScale(r, 2, 2);

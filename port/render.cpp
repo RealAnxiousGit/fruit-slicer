@@ -89,6 +89,39 @@ static void flush() {
 	drawCallsLive++;
 }
 
+static float sInterpAlpha = 1.0f;
+static float sMenuUiScale = 1.0f;
+static bool sHdrActive = false;
+void setInterpAlpha(float a) { sInterpAlpha = SDL_clamp(a, 0.0f, 1.0f); }
+float interpAlpha() { return sInterpAlpha; }
+float menuUiScale() { return sMenuUiScale; }
+void setMenuUiScale(float s) { sMenuUiScale = s; }
+bool hdrActive() { return sHdrActive; }
+float hdrPaperScale() {
+	const float whiteAdj = 0.85f + 0.30f * (gSave.hdrWhites / 100.0f);
+	return SDL_clamp((gSave.hdrPaperWhite / 80.0f) * whiteAdj, 0.85f, 4.5f);
+}
+float hdrPeakScale() {
+	return SDL_clamp(gSave.hdrPeakNits / 80.0f, hdrPaperScale() * 1.25f, 16.0f);
+}
+float displayAutoUiScale() {
+	if (isPortrait()) return 1.12f;
+	int pw = 1280, ph = 720;
+	if (sWindow) SDL_GetWindowSizeInPixels(sWindow, &pw, &ph);
+	if (ph >= 2000) return 0.75f;  // 4K
+	if (ph >= 1300) return 0.85f;  // 1440p
+	if (ph < 600) return 1.10f;    // small screen
+	return 1.0f;                   // 720p / 1080p
+}
+
+static void syncHdrColorScale() {
+#if !PORT_ANDROID && !PORT_WEB
+	if (sHdrActive && sRenderer) {
+		SDL_SetRenderColorScale(sRenderer, sAdditive ? hdrPeakScale() : hdrPaperScale());
+	}
+#endif
+}
+
 bool isAdditive() { return sAdditive; }
 
 void setAdditive(bool on) {
@@ -100,6 +133,7 @@ void setAdditive(bool on) {
 	for (int i = 0; i < SHEET_COUNT; i++) {
 		if (sSheets[i].tex) SDL_SetTextureBlendMode(sSheets[i].tex, mode);
 	}
+	syncHdrColorScale();
 }
 
 SDL_Vertex* reserveTris(SDL_Texture* tex, int count) {
@@ -252,7 +286,25 @@ bool init() {
 #if !PORT_WEB  // a phone's browser can be narrower than this
 	SDL_SetWindowMinimumSize(sWindow, 360, 360);  // any shape: an upright window gets a tall field (updateField)
 #endif
-	sRenderer = SDL_CreateRenderer(sWindow, driver);
+#if !PORT_ANDROID && !PORT_WEB
+	if (gSave.hdrOn && (strcmp(driver, "direct3d11") == 0 || strcmp(driver, "direct3d12") == 0 || strcmp(driver, "vulkan") == 0)) {
+		const SDL_DisplayID d = SDL_GetDisplayForWindow(sWindow);
+		const SDL_PropertiesID dprops = d ? SDL_GetDisplayProperties(d) : 0;
+		if (dprops && SDL_GetBooleanProperty(dprops, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)) {
+			SDL_PropertiesID rprops = SDL_CreateProperties();
+			SDL_SetPointerProperty(rprops, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, sWindow);
+			SDL_SetStringProperty(rprops, SDL_PROP_RENDERER_CREATE_NAME_STRING, driver);
+			SDL_SetNumberProperty(rprops, SDL_PROP_RENDERER_CREATE_OUTPUT_COLORSPACE_NUMBER, SDL_COLORSPACE_SRGB_LINEAR);
+			sRenderer = SDL_CreateRendererWithProperties(rprops);
+			SDL_DestroyProperties(rprops);
+			if (sRenderer) {
+				sHdrActive = true;
+				fprintf(stderr, "[gfx] HDR linear scRGB output enabled\n");
+			}
+		}
+	}
+#endif
+	if (!sRenderer) sRenderer = SDL_CreateRenderer(sWindow, driver);
 	if (!sRenderer) {
 		// Not every machine has every API, so a bad choice must never stop the game from starting.
 		// The others are tried in the menu's order, and the one that works becomes the setting.
@@ -289,6 +341,7 @@ bool init() {
 	}
 #endif
 	SDL_SetRenderDrawBlendMode(sRenderer, SDL_BLENDMODE_BLEND);
+	syncHdrColorScale();
 	sBatch = (SDL_Vertex*)SDL_malloc(kBatchMax * sizeof(SDL_Vertex));
 	if (!sBatch) return false;
 	bool ok = loadAllSheets();
@@ -623,7 +676,8 @@ static MenuLayout menuLayout() {
 		const float t = SDL_clamp((asp - 1.25f) / 0.45f, 0.0f, 1.0f);
 		const float kPic = 0.80f + 0.10f * t, kGap = 6.0f + 2.0f * t;
 		const float kW = 400.0f * kPic + 320.0f + kGap, kH = 240.0f;
-		const float a = uw / kW, b = uh / kH, u = a < b ? a : b;
+		const float a = uw / kW, b = uh / kH;
+		const float u = (a < b ? a : b) * SDL_clamp(sMenuUiScale, 0.72f, 1.0f);
 		const float x = ux + (uw - kW * u) * 0.5f, y = uy + (uh - kH * u) * 0.5f;
 		m = {u * kPic, x, y + (240.0f - 240.0f * kPic) * 0.5f * u, u, x + (400.0f * kPic + kGap) * u, y};
 	} else {
@@ -631,7 +685,8 @@ static MenuLayout menuLayout() {
 		const float kPic = SDL_clamp((availH - 252.0f) / 240.0f, 0.66f, 0.80f);
 		const float kGap = 4.0f;
 		const float kW = 328.0f, kH = 240.0f * kPic + kGap + 240.0f + 12.0f;
-		const float a = uw / kW, b = uh / kH, u = a < b ? a : b;
+		const float a = uw / kW, b = uh / kH;
+		const float u = (a < b ? a : b) * SDL_clamp(sMenuUiScale, 0.72f, 1.0f);
 		const float blockH = (240.0f * kPic + kGap + 240.0f) * u;
 		const float y = uy + (uh - blockH) * 0.5f;
 		const float cx = ux + uw * 0.5f;

@@ -99,7 +99,8 @@ bool running() {
 static char sTyped[32];
 static int sTypeMax, sTypeResult;
 static bool sTyping, sTypeNumeric;
-void textStart(const char* current, int maxLen, bool numericOnly) {
+void textStart(const char* current, int maxLen, bool numericOnly, const char* hint) {
+	(void)hint;
 	snprintf(sTyped, sizeof sTyped, "%s", current);
 	sTypeMax = maxLen < (int)sizeof sTyped - 1 ? maxLen : (int)sizeof sTyped - 1;
 	sTypeResult = 0;
@@ -347,6 +348,7 @@ int main(int, char**) {
 		last = now;
 		if (port::gVsyncOn && owed > kStep * 3 / 4 && owed < kStep * 5 / 4) owed = kStep;  // vsync's small jitter isn't a missed frame
 		steps = (int)(owed / kStep);
+#if PORT_WEB || PORT_ANDROID
 		if (steps == 0) {
 #if PORT_WEB
 			SDL_Delay((Uint32)((kStep - owed) / 1000000 + 1));  // gives the page back to the browser meanwhile
@@ -356,7 +358,27 @@ int main(int, char**) {
 			continue;
 		}
 		owed -= steps * kStep;
-		if (steps > 6) steps = 6;  // after a long stall the game just carries on, rather than leaping ahead
+		if (steps > 6) steps = 6;
+		gfx::setInterpAlpha(1.0f);
+#else
+		// Desktop: decouple render rate from 60Hz fixed simulation tick so 144Hz+/FreeSync/G-Sync stay silky smooth.
+		static Uint64 lastRender = 0;
+		const int capFps = port::maxFpsTarget();
+		if (capFps > 0) {
+			const Uint64 renderStep = 1000000000ull / (Uint64)capFps;
+			const Uint64 elapsedR = lastRender ? (now - lastRender) : renderStep;
+			if (elapsedR < renderStep && steps == 0) {
+				SDL_DelayPrecise(renderStep - elapsedR);
+				continue;
+			}
+		}
+		lastRender = now;
+		if (steps > 0) {
+			owed -= steps * kStep;
+			if (steps > 6) steps = 6;
+		}
+		gfx::setInterpAlpha(clampf((float)owed / (float)kStep, 0.0f, 1.0f));
+#endif
 #endif
 #ifdef TEST_SHOTS
 		Uint64 workFrom = SDL_GetTicksNS();

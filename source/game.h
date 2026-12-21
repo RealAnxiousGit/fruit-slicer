@@ -9,6 +9,7 @@ enum ObjKind : u8 { OBJ_FRUIT, OBJ_GOLD, OBJ_BOMB, OBJ_FREEZE, OBJ_DOUBLE, OBJ_F
 
 struct Obj {
 	float x, y, vx, vy, rot, rotv, radius, age;
+	float prevX, prevY, prevRot;
 	float rx, ry, rxv, ryv;  // extra tumble, seen in the 3D art style
 	float hitCooldown;  // tough fruit can't be hit twice by one swipe
 	float morph;        // The Bomb King's decoy fruit: seconds until it turns into a bomb, 0 for none
@@ -25,6 +26,7 @@ struct Obj {
 };
 struct Half {
 	float x, y, vx, vy, rot, rotv;
+	float prevX, prevY, prevRot;
 	float rx, ry;            // 3D: orientation kept from the moment of the cut
 	float axisX, axisY, tilt, tiltv;  // 3D: rolls the cut face towards the player
 	float scale;             // 0 defaults to 1.0f; reduced for quarter chunks
@@ -231,6 +233,7 @@ struct Game {
 	float fruitSize() const { return mix[MIX_GIANT] ? 1.5f : (mix[MIX_TINY] ? 0.65f : 1.0f); }  // Mixer: everything but bombs and coins
 	u32* bestTable() const { return mixed ? gSave.bestMixer : (assisted ? gSave.bestAssisted : gSave.best); }
 	bool keepBestSoFar();
+	void snapshotPrev();
 	void update(Blade& blade);
 	void drawField(const Blade& blade) const;   // bottom screen
 	void drawFieldTop() const;                  // top screen: fruit thrown high, one eye at a time

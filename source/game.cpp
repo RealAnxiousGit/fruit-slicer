@@ -1993,7 +1993,21 @@ static void stepParticles(void* arg) {
 
 void Game::kickParticles() { jobs::run(stepParticles, this); }
 
+void Game::snapshotPrev() {
+	for (auto& o : objs) {
+		o.prevX = o.x;
+		o.prevY = o.y;
+		o.prevRot = o.rot;
+	}
+	for (auto& h : halves) {
+		h.prevX = h.x;
+		h.prevY = h.y;
+		h.prevRot = h.rot;
+	}
+}
+
 void Game::update(Blade& blade) {
+	snapshotPrev();
 	tickCaptions(kDt);
 	jobs::wait();
 	phaseT += kDt;
@@ -2230,19 +2244,65 @@ static int powerMesh(ObjKind k) {
 	}
 }
 
+static inline void interpPose(float px, float py, float pr, float cx, float cy, float cr, float alpha, float* ox, float* oy, float* orot) {
+	const float dx = cx - px, dy = cy - py;
+	if (alpha < 1.0f && fabsf(dx) < 80.0f && fabsf(dy) < 80.0f) {
+		*ox = px + dx * alpha;
+		*oy = py + dy * alpha;
+		*orot = pr + (cr - pr) * alpha;
+	} else {
+		*ox = cx;
+		*oy = cy;
+		*orot = cr;
+	}
+}
+
 void Game::drawObjects3D(bool top, float ox, float oy) const {
+	const float alpha = gfx::interpAlpha();
 	bool any = finaleOn && !top;
 	for (const auto& h : halves) any = any || (h.on && onThisScreen(h.y, 30, top, oy));
 	for (const auto& o : objs) any = any || (o.on && (o.kind <= OBJ_BOMB || o.kind == OBJ_COIN || o.kind == OBJ_SEED || powerMesh(o.kind) >= 0) && onThisScreen(o.y, 34, top, oy));
 	if (!any) return;
+
+	// Lightweight velocity-based motion blur trails in 3D mode (zero depth-buffer or readback cost).
+	if (gSave.motionBlur > 0) {
+		const int blurSamples = gSave.motionBlur == 2 ? 4 : 2;
+		const float blurSpread = gSave.motionBlur == 2 ? 0.044f : 0.019f;
+		const float blurBaseA = gSave.motionBlur == 2 ? 0.30f : 0.14f;
+		for (const auto& o : objs) {
+			if (!o.on || o.kind > OBJ_BOMB || !onThisScreen(o.y, 34, top, oy)) continue;
+			const float spd = sqrtf(o.vx * o.vx + o.vy * o.vy);
+			if (spd < 40.0f) continue;
+			float x, y, r;
+			interpPose(o.prevX, o.prevY, o.prevRot, o.x, o.y, o.rot, alpha, &x, &y, &r);
+			const u32 col = o.kind == OBJ_BOMB ? rgba(90, 95, 110, 255) : (o.kind == OBJ_GOLD ? rgba(255, 225, 90, 255) : kFruit[o.fruit].juice);
+			const float baseSc = (o.kind == OBJ_BOMB ? 0.85f : fruitSize() * 0.92f) * (gSave.motionBlur == 2 ? 1.15f : 0.95f);
+			for (int g = blurSamples; g >= 1; g--) {
+				const float frac = (float)g / (float)blurSamples;
+				gfx::sprite(SHEET_SPRITES, sprites_glow_idx, x - o.vx * blurSpread * frac + ox, y - o.vy * blurSpread * frac + oy, baseSc * (1.0f - frac * 0.25f), baseSc * (1.0f - frac * 0.25f), 0, withAlpha(col, blurBaseA * (1.0f - frac * 0.65f)));
+			}
+		}
+		for (const auto& h : halves) {
+			if (!h.on || !onThisScreen(h.y, 30, top, oy)) continue;
+			float hx, hy, hr;
+			interpPose(h.prevX, h.prevY, h.prevRot, h.x, h.y, h.rot, alpha, &hx, &hy, &hr);
+			const float hs = fruitSize() * (h.scale > 0 ? h.scale : 1.0f) * 0.65f;
+			for (int g = blurSamples; g >= 1; g--) {
+				const float frac = (float)g / (float)blurSamples;
+				gfx::sprite(SHEET_SPRITES, sprites_glow_idx, hx - h.vx * blurSpread * frac + ox, hy - h.vy * blurSpread * frac + oy, hs, hs, 0, withAlpha(COL_CREAM, blurBaseA * 0.7f * (1.0f - frac * 0.65f)));
+			}
+		}
+	}
 
 	jobs::wait();  // any cuts asked for this frame must be finished before the GPU sees them
 	m3d::begin(top ? 400 : kFieldW, gfx::stereoPerZ(), true);
 	m3d::setSkin(shopWornSkin());
 	for (const auto& h : halves) {
 		if (!h.on || !onThisScreen(h.y, 30, top, oy)) continue;
+		float hx, hy, hr;
+		interpPose(h.prevX, h.prevY, h.prevRot, h.x, h.y, h.rot, alpha, &hx, &hy, &hr);
 		const float hs = fruitSize() * (h.scale > 0 ? h.scale : 1.0f);
-		m3d::Pose pose = {h.x + ox, h.y + oy, kFruitZ, h.rx, h.ry, h.rot, hs, h.axisX, h.axisY, h.tilt};
+		m3d::Pose pose = {hx + ox, hy + oy, kFruitZ, h.rx, h.ry, hr, hs, h.axisX, h.axisY, h.tilt};
 		m3d::setSkin(h.mesh == m3d::MESH_GOLD && !shopWornSkin() ? &shopSkinLook(0) : shopWornSkin());
 		if (h.cut >= 0) m3d::drawCut(h.cut, pose);
 		else m3d::draw(h.mesh, (m3d::Part)h.part, pose);
@@ -2251,10 +2311,12 @@ void Game::drawObjects3D(bool top, float ox, float oy) const {
 	for (int pass = 0; pass < 2; pass++) {
 		for (const auto& o : objs) {
 			if (!o.on || o.kind > OBJ_BOMB || (o.kind == OBJ_BOMB) != (pass == 1) || !onThisScreen(o.y, 34, top, oy)) continue;
+			float x, y, r;
+			interpPose(o.prevX, o.prevY, o.prevRot, o.x, o.y, o.rot, alpha, &x, &y, &r);
 			int mesh = o.kind == OBJ_BOMB ? m3d::MESH_BOMB : (o.kind == OBJ_GOLD ? m3d::MESH_GOLD : kFruit[o.fruit].mesh);
 			const float os = o.kind == OBJ_BOMB ? 1.0f : fruitSize() * (o.cutGen == 1 ? 0.90f : (o.cutGen == 2 ? 0.58f : 1.0f));
 			const m3d::Part mp = (o.kind <= OBJ_GOLD && o.cutGen > 0) ? (o.cutPart ? m3d::PART_RIGHT : m3d::PART_LEFT) : m3d::PART_WHOLE;
-			m3d::Pose pose = {o.x + ox, o.y + oy, o.kind == OBJ_BOMB ? kBombZ : kFruitZ, o.rx, o.ry, o.rot, os, 0, 0, 0};
+			m3d::Pose pose = {x + ox, y + oy, o.kind == OBJ_BOMB ? kBombZ : kFruitZ, o.rx, o.ry, r, os, 0, 0, 0};
 			m3d::setSkin(o.kind == OBJ_BOMB ? nullptr : (o.kind == OBJ_GOLD && !shopWornSkin() ? &shopSkinLook(0) : shopWornSkin()));  // a bomb must always look like a bomb; a gold fruit gleams like solid gold
 			m3d::draw(mesh, mp, pose);
 		}
@@ -2263,14 +2325,16 @@ void Game::drawObjects3D(bool top, float ox, float oy) const {
 	// Coins flip end over end as they fly; seeds and power-ups tumble in 3D too.
 	for (const auto& o : objs) {
 		if (!o.on || !onThisScreen(o.y, 34, top, oy)) continue;
+		float x, y, r;
+		interpPose(o.prevX, o.prevY, o.prevRot, o.x, o.y, o.rot, alpha, &x, &y, &r);
 		if (o.kind == OBJ_COIN) {
-			m3d::Pose pose = {o.x + ox, o.y + oy, kFruitZ, o.age * o.rotv, 0, sinf(o.age * 1.7f) * 0.2f, 0.82f, 0, 0, 0};
+			m3d::Pose pose = {x + ox, y + oy, kFruitZ, o.age * o.rotv, 0, sinf(o.age * 1.7f) * 0.2f, 0.82f, 0, 0, 0};
 			m3d::draw(m3d::MESH_COIN, m3d::PART_WHOLE, pose);
 		} else if (o.kind == OBJ_SEED) {
-			m3d::Pose pose = {o.x + ox, o.y + oy, kFruitZ, o.rx, o.ry, o.rot, 0.58f, 0, 0, 0};
+			m3d::Pose pose = {x + ox, y + oy, kFruitZ, o.rx, o.ry, r, 0.58f, 0, 0, 0};
 			m3d::draw(m3d::MESH_SEED, m3d::PART_WHOLE, pose);
 		} else if (powerMesh(o.kind) >= 0) {
-			m3d::Pose pose = {o.x + ox, o.y + oy, kFruitZ, 0.22f * sinf(o.age * 2.7f), o.age * 2.4f, sinf(o.age * 3.0f) * 0.22f, 1.0f, 0, 0, 0};
+			m3d::Pose pose = {x + ox, y + oy, kFruitZ, 0.22f * sinf(o.age * 2.7f), o.age * 2.4f, sinf(o.age * 3.0f) * 0.22f, 1.0f, 0, 0, 0};
 			m3d::draw(powerMesh(o.kind), m3d::PART_WHOLE, pose);
 		}
 	}
@@ -2283,26 +2347,53 @@ void Game::drawObjects3D(bool top, float ox, float oy) const {
 }
 
 void Game::drawObjects2D(bool top, float ox, float oy) const {
+	const float alpha = gfx::interpAlpha();
+	const int blurMode = gSave.motionBlur;
+	const int blurSamples = blurMode == 2 ? 4 : (blurMode == 1 ? 2 : 0);
+	const float blurSpread = blurMode == 2 ? 0.042f : 0.018f;
+	const float blurBaseA = blurMode == 2 ? 0.28f : 0.14f;
 	if (top) gfx::setDepth(0.7f);
 	for (const auto& h : halves) {
+		if (!h.on || !onThisScreen(h.y, 30, top, oy)) continue;
+		float hx, hy, hr;
+		interpPose(h.prevX, h.prevY, h.prevRot, h.x, h.y, h.rot, alpha, &hx, &hy, &hr);
 		const float hs = fruitSize() * (h.scale > 0 ? h.scale : 1.0f);
-		if (h.on && onThisScreen(h.y, 30, top, oy)) gfx::sprite(SHEET_FRUIT, h.sprite, h.x + ox, h.y + oy, hs, hs, h.rot, shopWornSkinTint());
+		for (int g = blurSamples; g >= 1; g--) {
+			const float frac = (float)g / (float)blurSamples;
+			const float a = blurBaseA * (1.0f - frac * 0.7f);
+			gfx::sprite(SHEET_FRUIT, h.sprite, hx - h.vx * blurSpread * frac + ox, hy - h.vy * blurSpread * frac + oy, hs, hs, hr - h.rotv * blurSpread * frac, withAlpha(shopWornSkinTint(), a));
+		}
+		gfx::sprite(SHEET_FRUIT, h.sprite, hx + ox, hy + oy, hs, hs, hr, shopWornSkinTint());
 	}
 	// Fruit first and bombs afterwards, so a bomb is never hidden behind a fruit.
 	for (const auto& o : objs) {
 		if (!o.on || o.kind > OBJ_GOLD || !onThisScreen(o.y, 34, top, oy)) continue;
+		float x, y, r;
+		interpPose(o.prevX, o.prevY, o.prevRot, o.x, o.y, o.rot, alpha, &x, &y, &r);
 		const FruitDef& def = o.kind == OBJ_GOLD ? kGold : kFruit[o.fruit];
 		const int spr = o.cutGen == 0 ? def.whole : (o.cutPart ? def.right : def.left);
 		const float os = fruitSize() * (o.cutGen == 1 ? 0.92f : (o.cutGen == 2 ? 0.60f : 1.0f));
-		gfx::sprite(SHEET_FRUIT, spr, o.x + ox, o.y + oy, os, os, o.rot, shopWornSkinTint());
+		for (int g = blurSamples; g >= 1; g--) {
+			const float frac = (float)g / (float)blurSamples;
+			const float a = blurBaseA * (1.0f - frac * 0.7f);
+			gfx::sprite(SHEET_FRUIT, spr, x - o.vx * blurSpread * frac + ox, y - o.vy * blurSpread * frac + oy, os, os, r - o.rotv * blurSpread * frac, withAlpha(shopWornSkinTint(), a));
+		}
+		gfx::sprite(SHEET_FRUIT, spr, x + ox, y + oy, os, os, r, shopWornSkinTint());
 	}
 	if (top) gfx::setDepth(1.1f);
 	for (const auto& o : objs) {
 		if (o.on && o.kind == OBJ_BOMB && onThisScreen(o.y, 34, top, oy)) {
+			float x, y, r;
+			interpPose(o.prevX, o.prevY, o.prevRot, o.x, o.y, o.rot, alpha, &x, &y, &r);
 			if (o.tag >= 2) {
-				gfx::sprite(SHEET_SPRITES, sprites_ring_idx, o.x + ox, o.y + oy, 1.15f, 1.15f, 0, o.tag == 4 ? rgba(255, 220, 90, 210) : rgba(255, 150, 70, 200));
+				gfx::sprite(SHEET_SPRITES, sprites_ring_idx, x + ox, y + oy, 1.15f, 1.15f, 0, o.tag == 4 ? rgba(255, 220, 90, 210) : rgba(255, 150, 70, 200));
 			}
-			gfx::sprite(SHEET_FRUIT, fruit_bomb_idx, o.x + ox, o.y + oy, 1, 1, o.rot);
+			for (int g = blurSamples; g >= 1; g--) {
+				const float frac = (float)g / (float)blurSamples;
+				const float a = blurBaseA * (1.0f - frac * 0.7f);
+				gfx::sprite(SHEET_FRUIT, fruit_bomb_idx, x - o.vx * blurSpread * frac + ox, y - o.vy * blurSpread * frac + oy, 1, 1, r - o.rotv * blurSpread * frac, withAlpha(WHITE, a));
+			}
+			gfx::sprite(SHEET_FRUIT, fruit_bomb_idx, x + ox, y + oy, 1, 1, r);
 		}
 	}
 	if (finaleOn && !top) {

@@ -199,6 +199,20 @@ struct Settings {
 	u16 maxJuggleAir;        // 2.1.0 best simultaneous airborne fruits in Juggle
 	u8 achFlags;             // 2.1.0 persisted achievement trigger flags (logo/mod/pinata/reroll/secondWind/scores)
 	u8 achFlags2;            // 2.1.0 persisted achievement trigger flags (combo/boss/mixer/retroDone)
+	// 2.2.0 Display-aware UI scale, high refresh, motion blur, HDR calibration, QoL & Radio favorites (appended cleanly).
+	u8 perfHud;              // 0 off, 1 on (moved off Select hotkey into Options -> Visuals)
+	u8 motionBlur;           // 0 off (default), 1 subtle (60Hz+), 2 strong (<60Hz)
+	u8 maxFps;               // 0 Display (Hz-3), 1 60, 2 120, 3 144, 4 165, 5 240, 6 Unlimited
+	u8 hdrOn;                // 0 off (default), 1 on (DirectX/Vulkan + OS HDR only)
+	u16 hdrPeakNits;         // default 400 (200..2000)
+	u16 hdrPaperWhite;       // default 200 (80..500)
+	u8 hdrBlacks;            // default 50 (0..100)
+	u8 hdrWhites;            // default 50 (0..100)
+	u8 rawMouse;             // 0 off, 1 on (desktop raw mouse input)
+	u8 audioLatency;         // 0 Normal, 1 Low, 2 Safe
+	u8 lbPlatform;           // 0 All, 1 PC, 2 Web, 3 Android, 4 3DS
+	u8 uiScaleMigrated;      // 1 once pre-2.2.0 uiScale (0..2 = 100/125/150%) has migrated to 0..5 (Auto/75/85/100/125/150%)
+	u64 radioFavs[2];        // 2.2.0 Radio favorites bitmask
 };
 static_assert(MODE_COUNT + 1 <= kMaxModes, "more modes than the save holds");
 static_assert(MODE_JUGGLE - MODE_ORCHARD + 2 <= 8, "howToSeen has a bit for each how-to");

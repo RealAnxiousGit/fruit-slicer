@@ -117,6 +117,10 @@ bool displayApply();      // makes the window match the settings; true if anythi
 void displayRevert();     // back to how it was before the last apply
 void displayDiscard();    // forgets a mode or resolution that was picked but never applied
 void applyVsync();
+float displayRefreshHz();
+int maxFpsTarget();
+bool hdrSupported();
+void applyHdr();
 void applyPreset(int preset);  // Performance, Quality or Beautiful
 void matchPreset();       // names the preset the graphics settings match, or Custom
 void applyGraphics();     // after a graphics row changes: textures reload if their quality did

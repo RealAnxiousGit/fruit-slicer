@@ -426,6 +426,7 @@ int netPoll(float* progress) {
 }
 
 char* netText() { return sText; }
+const char* netError() { return ""; }
 
 void updateRestart() { sRestart = sRestartPath[0] != 0; }
 

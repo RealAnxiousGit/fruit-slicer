@@ -33,11 +33,12 @@ bool netGetText(const char* url);                            // false if there's
 bool netDownload(const char* url, unsigned long long size);  // fetches a release file and installs it
 int netPoll(float* progress);  // 0 still working, 1 done, -1 failed
 char* netText();               // a finished text fetch, kept until the next start
+const char* netError();        // short diagnostic string after a failed netPoll (empty if none)
 void updateRestart();          // once the game has closed, start the new version (3DS: back to HOME)
 
 // Typing a short name. On the 3DS, textStart shows the system keyboard and the answer is ready when it returns.
 // Elsewhere the letters arrive from the keyboard or on-screen keyboard while the game keeps running.
-void textStart(const char* current, int maxLen, bool numericOnly = false);
+void textStart(const char* current, int maxLen, bool numericOnly = false, const char* hint = nullptr);
 int textPoll(char* out, size_t size);  // the text so far: 0 still typing, 1 finished, -1 cancelled
 void textStop();
 #ifdef AUTOTEST
