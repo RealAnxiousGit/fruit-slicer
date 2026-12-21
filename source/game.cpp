@@ -2527,6 +2527,16 @@ void Game::drawField(const Blade& blade) const {
 			gfx::sprite(SHEET_SPRITES, sprites_glow_idx, 0, kFieldH, 3.6f, 3.6f, 0, withAlpha(cycleColor(elapsed * 0.9f), fw * 0.45f));
 			gfx::sprite(SHEET_SPRITES, sprites_glow_idx, kFieldW, kFieldH, 3.6f, 3.6f, 0, withAlpha(cycleColor(elapsed * 0.9f + 0.5f), fw * 0.45f));
 		}
+		if (!gSave.calmFx && !sLightFrenzy) {
+			// Subtle drifting orchard light motes for high-end GPUs.
+			for (int m = 0; m < 10; m++) {
+				const float phase = m * 1.93f;
+				const float mx = fmodf(m * 47.0f + elapsed * (8.0f + (m & 3) * 3.0f), kFieldW);
+				const float my = kFieldH - fmodf(m * 31.0f + elapsed * (10.0f + (m % 3) * 4.0f), kFieldH + 20.0f);
+				const float pulse = 0.5f + 0.5f * sinf(elapsed * 2.2f + phase);
+				gfx::sprite(SHEET_SPRITES, sprites_glow_idx, mx, my, 0.24f + pulse * 0.14f, 0.24f + pulse * 0.14f, 0, rgba(255, 240, 185, (u8)(24 + 28 * pulse)));
+			}
+		}
 		gfx::setAdditive(false);
 	}
 #endif

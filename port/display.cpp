@@ -200,17 +200,71 @@ int maxFpsTarget() {
 #endif
 }
 
+bool win32HdrEnabled() {
+#ifdef _WIN32
+	// SDL3's HDR_headroom check divides MaxLuminance/80 by SDR_white_level, which returns false when
+	// Windows SDR Brightness slider is high (e.g. 480 nits on a DisplayHDR 400 panel). Query Windows directly.
+	struct FsLuid { DWORD low; LONG high; };
+	struct FsHeader { UINT type; UINT size; FsLuid adapterId; UINT id; };
+	struct FsAdvColor { FsHeader header; UINT value; INT colorEncoding; UINT bpc; };
+	struct FsSrcInfo { FsLuid adapterId; UINT id; UINT modeIdx; UINT statusFlags; };
+	struct FsTgtInfo { FsLuid adapterId; UINT id; UINT modeIdx; UINT tech; UINT rot; UINT scaling; UINT rn; UINT rd; UINT scan; BOOL avail; UINT statusFlags; };
+	struct FsPathInfo { FsSrcInfo src; FsTgtInfo tgt; UINT flags; };
+	struct FsModeInfo { UINT infoType; UINT id; FsLuid adapterId; BYTE data[48]; };
+	using PfnSizes = LONG(WINAPI*)(UINT, UINT*, UINT*);
+	using PfnQuery = LONG(WINAPI*)(UINT, UINT*, FsPathInfo*, UINT*, FsModeInfo*, void*);
+	using PfnGetInfo = LONG(WINAPI*)(FsAdvColor*);
+	static HMODULE u32 = GetModuleHandleW(L"user32.dll");
+	if (!u32) return false;
+	static PfnSizes fnSizes = (PfnSizes)GetProcAddress(u32, "GetDisplayConfigBufferSizes");
+	static PfnQuery fnQuery = (PfnQuery)GetProcAddress(u32, "QueryDisplayConfig");
+	static PfnGetInfo fnInfo = (PfnGetInfo)GetProcAddress(u32, "DisplayConfigGetDeviceInfo");
+	if (!fnSizes || !fnQuery || !fnInfo) return false;
+	UINT np = 0, nm = 0;
+	if (fnSizes(2 /*QDC_ONLY_ACTIVE_PATHS*/, &np, &nm) != 0 || np == 0 || np > 32) return false;
+	FsPathInfo paths[32] = {};
+	FsModeInfo modes[64] = {};
+	UINT maxM = nm < 64 ? nm : 64;
+	if (fnQuery(2, &np, paths, &maxM, modes, nullptr) != 0) return false;
+	for (UINT i = 0; i < np; i++) {
+		FsAdvColor aci{};
+		aci.header.type = 9;  // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO
+		aci.header.size = sizeof aci;
+		aci.header.adapterId = paths[i].tgt.adapterId;
+		aci.header.id = paths[i].tgt.id;
+		if (fnInfo(&aci) == 0 && (aci.value & 2u) != 0) return true;  // advancedColorEnabled
+	}
+#endif
+	return false;
+}
+
+static bool rendererSupportsHdr() {
+	const char* name = gfx::renderer() ? SDL_GetRendererName(gfx::renderer()) : nullptr;
+	if (!name) return false;
+	return strcmp(name, "direct3d11") == 0 || strcmp(name, "direct3d12") == 0 || strcmp(name, "vulkan") == 0;
+}
+
 bool hdrSupported() {
 #if PORT_ANDROID || PORT_WEB
 	return false;
 #else
-	const char* name = gfx::renderer() ? SDL_GetRendererName(gfx::renderer()) : nullptr;
-	if (!name) return false;
-	const bool apiOk = strcmp(name, "direct3d11") == 0 || strcmp(name, "direct3d12") == 0 || strcmp(name, "vulkan") == 0;
-	if (!apiOk) return false;
-	const SDL_PropertiesID props = SDL_GetDisplayProperties(display());
-	return props != 0 && SDL_GetBooleanProperty(props, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false);
+	if (!rendererSupportsHdr()) return false;
+	const SDL_PropertiesID dprops = SDL_GetDisplayProperties(display());
+	const SDL_PropertiesID wprops = gfx::window() ? SDL_GetWindowProperties(gfx::window()) : 0;
+	if (dprops && SDL_GetBooleanProperty(dprops, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)) return true;
+	if (wprops && SDL_GetBooleanProperty(wprops, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false)) return true;
+	return win32HdrEnabled();
 #endif
+}
+
+const char* hdrDisabledReason1() {
+	if (!rendererSupportsHdr()) return "Requires DirectX 11 or Vulkan.";
+	return "Enable HDR in Display Settings";
+}
+
+const char* hdrDisabledReason2() {
+	if (!rendererSupportsHdr()) return "Switch Renderer in Advanced Graphics.";
+	return "on an HDR-capable monitor.";
 }
 
 void applyHdr() {

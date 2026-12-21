@@ -121,6 +121,8 @@ void applyVsync();
 float displayRefreshHz();
 int maxFpsTarget();
 bool hdrSupported();
+const char* hdrDisabledReason1();
+const char* hdrDisabledReason2();
 void applyHdr();
 void applyRawMouse();
 void applyAudioLatency();

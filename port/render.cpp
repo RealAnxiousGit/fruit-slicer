@@ -290,7 +290,8 @@ bool init() {
 	if (gSave.hdrOn && (strcmp(driver, "direct3d11") == 0 || strcmp(driver, "direct3d12") == 0 || strcmp(driver, "vulkan") == 0)) {
 		const SDL_DisplayID d = SDL_GetDisplayForWindow(sWindow);
 		const SDL_PropertiesID dprops = d ? SDL_GetDisplayProperties(d) : 0;
-		if (dprops && SDL_GetBooleanProperty(dprops, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)) {
+		const bool osHdr = (dprops && SDL_GetBooleanProperty(dprops, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)) || port::win32HdrEnabled();
+		if (osHdr) {
 			SDL_PropertiesID rprops = SDL_CreateProperties();
 			SDL_SetPointerProperty(rprops, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, sWindow);
 			SDL_SetStringProperty(rprops, SDL_PROP_RENDERER_CREATE_NAME_STRING, driver);
@@ -642,10 +643,42 @@ void endFrame() {
 				SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);  // a straight copy
 				if (part && SDL_BlitSurface(s, &r, part, nullptr)) ok = SDL_SavePNG(part, sShotPath);
 				if (part) SDL_DestroySurface(part);
+				SDL_DestroySurface(s);
 			} else {
+#if PORT_GALLERY && !defined(AUTOTEST)
+				// Offload PNG compression & disk write to a background thread so F2 feels instantaneous.
+				struct AsyncShot {
+					SDL_Surface* surf;
+					char path[384];
+				};
+				AsyncShot* job = (AsyncShot*)SDL_malloc(sizeof(AsyncShot));
+				if (job) {
+					job->surf = s;
+					snprintf(job->path, sizeof job->path, "%s", sShotPath);
+					SDL_Thread* th = SDL_CreateThread([](void* p) -> int {
+						AsyncShot* j = (AsyncShot*)p;
+						SDL_SavePNG(j->surf, j->path);
+						SDL_DestroySurface(j->surf);
+						SDL_free(j);
+						return 0;
+					}, "fs_shot", job);
+					if (th) {
+						SDL_DetachThread(th);
+						ok = true;
+					} else {
+						ok = SDL_SavePNG(s, sShotPath);
+						SDL_DestroySurface(s);
+						SDL_free(job);
+					}
+				} else {
+					ok = SDL_SavePNG(s, sShotPath);
+					SDL_DestroySurface(s);
+				}
+#else
 				ok = SDL_SavePNG(s, sShotPath);
+				SDL_DestroySurface(s);
+#endif
 			}
-			SDL_DestroySurface(s);
 		}
 		sShotResult = ok ? 1 : -1;
 		sShotPath[0] = 0;

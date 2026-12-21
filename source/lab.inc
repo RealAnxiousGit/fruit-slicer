@@ -3221,6 +3221,39 @@ static void labFinish(Input& in) {
 			gallery::deleteItem(tmpW);
 			labCheck(jpgHdr && webpHdr && rjOk && rwOk && png80.size() < png0.size() && jpg80.size() < jpg0.size() && webp80.size() <= webp0.size(),
 			         "2.2.0 Photo Editor PNG/JPEG/WEBP round-trip and shrink with higher compression");
+			// 6) Playtest feedback regressions: true translucent highlighter, pan clamp, HDR reason text, screenshot path.
+			{
+				photo_io::ImageRGBA16 hlImg;
+				hlImg.w = 64; hlImg.h = 48;
+				hlImg.px.resize(64 * 48 * 4);
+				for (size_t i = 0; i < 64 * 48; i++) {
+					hlImg.px[i * 4 + 0] = 10000;
+					hlImg.px[i * 4 + 1] = 20000;
+					hlImg.px[i * 4 + 2] = 45000;
+					hlImg.px[i * 4 + 3] = 65535;
+				}
+				std::vector<MarkupStroke> hlStrokes;
+				MarkupStroke hs; hs.kind = MK_HIGHLIGHT; hs.colorIdx = 3; hs.size = 24.0f;
+				for (int k = 0; k < 10; k++) hs.pts.push_back({0.2f + k * 0.06f, 0.5f});
+				hlStrokes.push_back(hs);
+				edCompositeMarkup(&hlImg, hlStrokes);
+				const uint16_t* cp = hlImg.px.data() + (24 * 64 + 32) * 4;
+				// Must be visibly tinted toward yellow (R raised) AND strictly translucent (B > 25000, not opaque yellow!).
+				labCheck(cp[0] > 15000 && cp[0] < 50000 && cp[2] > 22000 && cp[2] < 44000,
+				         "2.2.0 Photo Editor highlighter blends translucently without stacking opaque");
+				sEdPanX = 9999.0f; sEdPanY = -9999.0f;
+				edClampPan(200.0f, 100.0f);
+				labCheck(fabsf(sEdPanX - 130.0f) < 0.5f && fabsf(sEdPanY + 65.0f) < 0.5f,
+				         "2.2.0 Photo Editor middle-click pan clamps cleanly inside bounds");
+				const char* hr1 = port::hdrDisabledReason1();
+				const char* hr2 = port::hdrDisabledReason2();
+				labCheck(hr1 && hr2 && hr1[0] && hr2[0] && !strstr(hr1, "3D screen") && !strstr(hr2, "3D screen"),
+				         "2.2.0 Universal disabled HDR reason never says 'no 3D screen'");
+				char spBuf[384] = {};
+				const bool spOk = port::nextScreenshotPath(spBuf, sizeof spBuf);
+				labCheck(spOk && strstr(spBuf, "FruitSlicer_") != nullptr && strstr(spBuf, "//") == nullptr,
+				         "2.2.0 Screenshot path formats cleanly with native separators");
+			}
 #endif
 		}
 		step = 1;

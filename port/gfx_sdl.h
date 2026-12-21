@@ -33,6 +33,9 @@ void drawOverlay();         // the F3 / Performance HUD readout, last thing befo
 float displayRefreshHz();
 int maxFpsTarget();         // 0 = Unlimited, otherwise target FPS (incl. Display Hz - 3)
 bool hdrSupported();        // true on DirectX/Vulkan when OS HDR is enabled on the active display
+bool win32HdrEnabled();     // Windows DisplayConfig Advanced Color fallback when SDL3 mis-scales sdrWhiteNits
+const char* hdrDisabledReason1();
+const char* hdrDisabledReason2();
 void applyHdr();            // refreshes HDR state / notifies restart if renderer colorspace changed
 }  // namespace port
 namespace port {

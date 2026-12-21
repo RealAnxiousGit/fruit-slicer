@@ -170,6 +170,11 @@ void draw(float ox, float oy) {
 			if (!b.on || b.t < 0) continue;
 			const float calm = gSave.calmFx ? 0.55f : 1.0f;
 			drawFireAndWave(b, ox, oy, calm, true);
+			if (!gSave.calmFx && b.t >= 0.04f && b.t < 0.42f) {
+				const float rt = (b.t - 0.04f) / 0.38f;
+				const float rs = 0.65f + rt * 3.8f;
+				gfx::sprite(SHEET_SPRITES, sprites_ring_idx, b.x + ox, b.y + oy, rs, rs, 0, rgba(255, 195, 95, (u8)((1.0f - rt) * 115.0f)));
+			}
 			drawEmbers(b, ox, oy, calm, true);
 		}
 		gfx::setAdditive(false);

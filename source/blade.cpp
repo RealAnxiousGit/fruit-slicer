@@ -139,7 +139,8 @@ void Blade::draw() const {
 		if (gfx::fullGpuFx() && gBladeDull <= 0) {
 			const float calm = gSave.calmFx ? 0.45f : 1.0f;
 			gfx::setAdditive(true);
-			drawStroke(TR_PLAIN, kTrailLife, 1.52f, true, 0.28f * calm);
+			drawStroke(TR_PLAIN, kTrailLife, 1.95f, true, 0.22f * calm);
+			drawStroke(TR_PLAIN, kEdgeLife, 0.62f, true, 0.55f * calm);
 			gfx::setAdditive(false);
 		}
 #endif

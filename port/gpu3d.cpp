@@ -242,8 +242,18 @@ static inline const Lit& lit(const Vertex* v, u32 i) {
 	float ambient = 0.62f;
 	// Ambient occlusion: less of the room's light reaches the parts of a fruit that face the board.
 	if (gSave.ambientOcc) ambient *= 0.8f + 0.2f * (0.5f - 0.5f * wy);
+	const bool hiFx = gfx::fullGpuFx();
+	const float rim = clampf(1.0f - wz, 0.0f, 1.0f);
+	const float rim3 = rim * rim * rim;
+	float hSatin = 0.0f;
+	if (hiFx) {
+		const float h2 = h;  // already pow(..., 8)
+		hSatin = SDL_sqrtf(SDL_sqrtf(h2)) * 0.14f;  // ~pow(..., 2) broad glossy sheen
+		h = h2 * h2 * h2;  // tight wet-skin specular lobe
+	}
 	float shade = (ambient + 0.5f * diff) / 255.0f, high = sSkin.shine * h;
 	const float keep = 1 - sSkin.mix;
+	const float peakCap = gfx::hdrActive() ? clampf(gfx::hdrPeakScale(), 1.0f, 3.0f) : 1.0f;
 	if (sSkin.shine >= 0.99f) {
 		// Holographic: animated shining rainbow overlay sweeping across the fruit while keeping the fruit underneath visible.
 		const float phase = shopHoloPhase();
@@ -257,24 +267,36 @@ static inline const Lit& lit(const Vertex* v, u32 i) {
 		const float baseR = q.r * shade;
 		const float baseG = q.g * shade;
 		const float baseB = q.b * shade;
-		const float over = 0.26f + 0.54f * sheen + 0.72f * h;
-		l.c.r = clampf(baseR * (1.0f - 0.22f * sheen) + sr * over, 0, 1);
-		l.c.g = clampf(baseG * (1.0f - 0.22f * sheen) + sg * over, 0, 1);
-		l.c.b = clampf(baseB * (1.0f - 0.22f * sheen) + sb * over, 0, 1);
+		const float over = 0.26f + 0.54f * sheen + 0.72f * h + (hiFx ? rim3 * 0.28f : 0.0f);
+		l.c.r = clampf(baseR * (1.0f - 0.22f * sheen) + sr * over, 0, peakCap);
+		l.c.g = clampf(baseG * (1.0f - 0.22f * sheen) + sg * over, 0, peakCap);
+		l.c.b = clampf(baseB * (1.0f - 0.22f * sheen) + sb * over, 0, peakCap);
 	} else if (sSkin.mix >= 0.95f) {
 		// Solid Gold: rich metallic gold reflection with warm amber shadows, bright gold midtones, and crisp specular sheen.
 		const float lum = (0.3f * q.r + 0.59f * q.g + 0.11f * q.b) / 255.0f;
 		const float metal = (0.35f + 0.65f * lum) * (0.42f + 0.82f * diff) * (gSave.ambientOcc ? (0.82f + 0.18f * (0.5f - 0.5f * wy)) : 1.0f);
-		const float rim = clampf(1.0f - wz, 0.0f, 1.0f);
-		const float goldGlow = 0.16f * rim * rim + high * 1.15f;
-		l.c.r = clampf(metal * 1.08f * (sSkin.r * 0.52f) + goldGlow, 0, 1);
-		l.c.g = clampf(metal * 0.92f * (sSkin.g * 0.52f) + goldGlow * 0.90f, 0, 1);
-		l.c.b = clampf(metal * 0.42f * (sSkin.b * 0.52f) + goldGlow * 0.58f, 0, 1);
+		const float goldGlow = (hiFx ? 0.26f : 0.16f) * rim * rim + high * (hiFx ? 1.45f : 1.15f) + (hiFx ? hSatin * 0.55f : 0.0f);
+		l.c.r = clampf(metal * 1.08f * (sSkin.r * 0.52f) + goldGlow, 0, peakCap);
+		l.c.g = clampf(metal * 0.92f * (sSkin.g * 0.52f) + goldGlow * 0.90f, 0, peakCap);
+		l.c.b = clampf(metal * 0.42f * (sSkin.b * 0.52f) + goldGlow * 0.58f, 0, peakCap);
 	} else {
 		const float grey = (0.3f * q.r + 0.59f * q.g + 0.11f * q.b) * sSkin.mix;
-		l.c.r = clampf((q.r * keep + grey * sSkin.r) * shade + high, 0, 1);
-		l.c.g = clampf((q.g * keep + grey * sSkin.g) * shade + high, 0, 1);
-		l.c.b = clampf((q.b * keep + grey * sSkin.b) * shade + high, 0, 1);
+		const float br = q.r * keep + grey * sSkin.r;
+		const float bg = q.g * keep + grey * sSkin.g;
+		const float bb = q.b * keep + grey * sSkin.b;
+		if (hiFx) {
+			// Hemisphere sky/wood bounce + dual-lobe wet-skin specular + Fresnel rim for high-end GPUs.
+			const float sky = clampf(0.5f - 0.5f * wy, 0.0f, 1.0f);
+			const float rimL = rim3 * (0.14f + 0.12f * sky);
+			const float spec = (high * 1.35f + hSatin * (0.28f + sSkin.shine * 0.45f));
+			l.c.r = clampf(br * shade + (0.045f * (1.0f - sky) + rimL * 0.95f) + spec, 0, peakCap);
+			l.c.g = clampf(bg * shade + (0.025f * (1.0f - sky) + 0.020f * sky + rimL * 0.92f) + spec * 0.98f, 0, peakCap);
+			l.c.b = clampf(bb * shade + (0.048f * sky + rimL * 1.05f) + spec * 0.94f, 0, peakCap);
+		} else {
+			l.c.r = clampf(br * shade + high, 0, 1);
+			l.c.g = clampf(bg * shade + high, 0, 1);
+			l.c.b = clampf(bb * shade + high, 0, 1);
+		}
 	}
 	l.c.a = 1;
 	return l;

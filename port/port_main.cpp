@@ -325,6 +325,11 @@ int main(int, char**) {
 	bool held = false, moved = false, midHeld = false;
 	float mx = 0, my = 0, rmx = 0, rmy = 0;
 	u32 keysHeld = 0;
+	// Accumulate edge inputs across render-only frames (steps == 0) at 144Hz+ so Esc/clicks/wheel never drop.
+	u32 pendDown = 0, pendRepeat = 0;
+	int pendWheel = 0;
+	bool pendRight = false, pendTap = false, pendReleaseAfter = false;
+	u8 pendMode = 0, pendEditorCmd = 0;
 	Uint64 lastTouchMs = 0;
 	const Uint64 kStep = 1000000000ull / 60;
 	Uint64 last = SDL_GetTicksNS(), owed = kStep;
@@ -633,7 +638,35 @@ int main(int, char**) {
 #endif
 		in.hovering = moved && !held && in.mode != 1 + INPUT_TOUCH && gInputMode != INPUT_TOUCH;
 		moved = false;
-		if (releaseAfter) held = false;
+		// Preserve edge inputs across render-only frames (steps == 0) and deliver them on the next 60Hz tick.
+		pendDown |= in.down;
+		pendRepeat |= in.repeat;
+		pendWheel += in.wheel;
+		if (in.rightDown) pendRight = true;
+		pendEditorCmd |= in.editorCmd;
+		if (pressedNow) pendTap = true;
+		if (releaseAfter) pendReleaseAfter = true;
+		if (in.mode) pendMode = in.mode;
+		if (steps > 0) {
+			in.down = pendDown;
+			in.repeat = pendRepeat;
+			in.wheel = pendWheel;
+			in.rightDown = pendRight;
+			in.editorCmd = pendEditorCmd;
+			if (pendTap) in.touching = true;
+			if (pendMode) in.mode = pendMode;
+			if (pendReleaseAfter) held = false;
+			pendDown = pendRepeat = 0;
+			pendWheel = 0;
+			pendRight = pendTap = pendReleaseAfter = false;
+			pendMode = pendEditorCmd = 0;
+		} else {
+			// Keep held true if a quick tap started and ended before a logic tick saw it.
+			if (pendTap && releaseAfter) held = true;
+			in.down = in.repeat = 0;
+			in.wheel = 0;
+			in.rightDown = false;
+		}
 
 #if defined(AUTOTEST) || defined(TEST_SHOTS)
 		if (shotDir) {
@@ -779,6 +812,24 @@ bool nextScreenshotPath(char* out, int size) {
 	}
 	SDL_CreateDirectory(folder);
 	snprintf(out, size, "%s%s", folder, name);
+#ifdef _WIN32
+	// Normalize Windows path separators cleanly without duplicate slashes.
+	int w = 0;
+	for (int i = 0; out[i] && w + 1 < size; i++) {
+		char c = (out[i] == '/') ? '\\' : out[i];
+		if (c == '\\' && w > 1 && out[w - 1] == '\\') continue;
+		out[w++] = c;
+	}
+	out[w] = 0;
+#else
+	int w = 0;
+	for (int i = 0; out[i] && w + 1 < size; i++) {
+		char c = out[i];
+		if (c == '/' && w > 0 && out[w - 1] == '/') continue;
+		out[w++] = c;
+	}
+	out[w] = 0;
+#endif
 	return true;
 #endif
 }

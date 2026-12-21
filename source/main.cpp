@@ -93,6 +93,9 @@ static float sFade = 0;       // 0 clear, 1 black
 #if PORT_GALLERY
 static float sShotFlashT = 0.0f;
 static bool sShotFlashArmed = false;
+static float sShotBannerT = 0.0f;
+static bool sShotBannerArmed = false;
+static char sShotBannerPath[384];
 #endif
 #if !PORT_3DS
 namespace gfx { void requestShot(const char* path); }
@@ -644,6 +647,29 @@ static void fitText(const char* s, float x, float y, float scale, float room, u3
 	if (w > room) scale *= room / w;
 	gfx::text(s, x, y, scale, color, align);
 }
+
+#if PORT_GALLERY
+static void drawShotBanner(float wx, float wy, float ww) {
+	if (sShotBannerT <= 0.0f || !sShotBannerPath[0]) return;
+	const float fadeIn = clampf((3.8f - sShotBannerT) * 7.0f, 0.0f, 1.0f);
+	const float fadeOut = clampf(sShotBannerT * 2.5f, 0.0f, 1.0f);
+	const float a = fminf(fadeIn, fadeOut);
+	const float slide = (1.0f - fadeIn) * -18.0f;
+	const float bh = 32.0f;
+	const float maxW = ww - 20.0f;
+	const float tw = fmaxf(gfx::textWidth("SCREENSHOT SAVED TO", 0.28f), gfx::textWidth(sShotBannerPath, 0.25f));
+	const float bw = clampf(tw + 26.0f, 180.0f, maxW);
+	const float bx = wx + (ww - bw) * 0.5f;
+	const float by = wy + 6.0f + slide;
+	gfx::rect(bx, by, bw, bh, withAlpha(rgba(16, 12, 10, 232), a));
+	gfx::rect(bx, by, bw, 1.5f, withAlpha(COL_ACCENT, a));
+	gfx::rect(bx, by + bh - 1.5f, bw, 1.5f, withAlpha(COL_ACCENT, a));
+	gfx::rect(bx, by, 1.5f, bh, withAlpha(COL_ACCENT, a * 0.65f));
+	gfx::rect(bx + bw - 1.5f, by, 1.5f, bh, withAlpha(COL_ACCENT, a * 0.65f));
+	gfx::text("SCREENSHOT SAVED TO", wx + ww * 0.5f, by + 4.5f, 0.28f, withAlpha(COL_ACCENT, a), ALIGN_CENTER);
+	fitText(sShotBannerPath, wx + ww * 0.5f, by + 17.5f, 0.25f, bw - 16.0f, withAlpha(COL_CREAM, a), ALIGN_CENTER);
+}
+#endif
 
 static void drawWrappedText(const char* s, float x, float y, float scale, float room, float lineH, u32 color, Align align = ALIGN_CENTER) {
 	if (!s || !s[0]) return;
@@ -5685,8 +5711,18 @@ static void drawTopContent(Screen screen) {
 				topPanel(30, sy, 340, 94);
 				gfx::setDepth(0.7f);
 				gfx::text(r->label, 200, sy + 6, 0.56f, COL_ACCENT, ALIGN_CENTER);
+#if PORT_3DS
 				gfx::text("This console has no 3D screen,", 200, sy + 42, 0.38f, COL_CREAM, ALIGN_CENTER);
 				gfx::text("so depth has no effect here.", 200, sy + 60, 0.38f, COL_CREAM, ALIGN_CENTER);
+#else
+				if (r->value == &gSave.hdrOn || r->action == ACT_HDR_CALIBRATE) {
+					fitText(port::hdrDisabledReason1(), 200, sy + 42, 0.36f, 316, COL_CREAM, ALIGN_CENTER);
+					fitText(port::hdrDisabledReason2(), 200, sy + 60, 0.36f, 316, COL_CREAM, ALIGN_CENTER);
+				} else {
+					if (r->line1) fitText(r->line1, 200, sy + 42, 0.36f, 316, COL_CREAM, ALIGN_CENTER);
+					if (r->line2) fitText(r->line2, 200, sy + 60, 0.36f, 316, COL_CREAM, ALIGN_CENTER);
+				}
+#endif
 			} else if (r->value == &gSave.bossMusic) {
 				const float sy = 100.0f + (gfx::isPortrait() ? 12.0f : 0.0f);
 				topPanel(30, sy, 340, 122);
@@ -7808,11 +7844,13 @@ static void drawFrame() {
 		}
 		if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
 #if PORT_GALLERY
-		if (sShotFlashT > 0.0f) {
+		if (sShotBannerT > 0.0f || sShotFlashT > 0.0f) {
 			float fx, fy, fw, fh;
 			gfx::beginCorner();
 			gfx::windowArea(&fx, &fy, &fw, &fh);
-			gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
+			drawShotBanner(fx, fy, fw);
+			if (sShotFlashT > 0.0f)
+				gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
 		}
 #endif
 		gfx::endFrame();
@@ -7923,11 +7961,13 @@ static void drawFrame() {
 #endif
 	if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
 #if PORT_GALLERY
-	if (sShotFlashT > 0.0f) {
+	if (sShotBannerT > 0.0f || sShotFlashT > 0.0f) {
 		float fx, fy, fw, fh;
 		gfx::beginCorner();
 		gfx::windowArea(&fx, &fy, &fw, &fh);
-		gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
+		drawShotBanner(fx, fy, fw);
+		if (sShotFlashT > 0.0f)
+			gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
 	}
 #endif
 	gfx::endFrame();
@@ -8244,16 +8284,23 @@ bool app::frame(Input& in, int steps) {
 	audio::update(steps * kDt);
 #if PORT_GALLERY
 	if (sShotFlashT > 0.0f) sShotFlashT = fmaxf(0.0f, sShotFlashT - steps * kDt);
+	if (sShotBannerT > 0.0f) sShotBannerT = fmaxf(0.0f, sShotBannerT - steps * kDt);
 	if (sShotFlashArmed) {
 		sShotFlashArmed = false;
 		sShotFlashT = 0.30f;
+	}
+	if (sShotBannerArmed) {
+		sShotBannerArmed = false;
+		sShotBannerT = 3.8f;
 	}
 	if (port::screenshotTriggered()) {
 		char shotPath[384];
 		if (port::nextScreenshotPath(shotPath, sizeof shotPath)) {
 			gfx::requestShot(shotPath);
 			audio::play(SFX_CAMERA);
+			snprintf(sShotBannerPath, sizeof sShotBannerPath, "%s", shotPath);
 			sShotFlashArmed = true;
+			sShotBannerArmed = true;
 		}
 	}
 #endif
