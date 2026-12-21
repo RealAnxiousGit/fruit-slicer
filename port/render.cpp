@@ -960,6 +960,35 @@ void imagePart(SheetId sheet, int idx, float x, float y, float w, float h, float
 	quad(s.tex, part, s.w, s.h, xs, ys, color);
 }
 
+#if PORT_GALLERY
+void drawExternal(void* tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, u32 color) {
+	if (!tex || w <= 0.0f || h <= 0.0f) return;
+	float x0, y0;
+	toScreen(x, y, &x0, &y0);
+	float x1 = x0 + w * sScale, y1 = y0 + h * sScale;
+	const float rw = x1 - x0, rh = y1 - y0;
+	if (rw <= 0.0f || rh <= 0.0f) return;
+	// Clip quad and proportionally remap UVs so zoomed screenshots never drop triangles.
+	const float cx0 = SDL_max(x0, sClipX0), cy0 = SDL_max(y0, sClipY0);
+	const float cx1 = SDL_min(x1, sClipX1), cy1 = SDL_min(y1, sClipY1);
+	if (cx0 >= cx1 || cy0 >= cy1) return;
+	const float nu0 = u0 + (u1 - u0) * ((cx0 - x0) / rw);
+	const float nu1 = u0 + (u1 - u0) * ((cx1 - x0) / rw);
+	const float nv0 = v0 + (v1 - v0) * ((cy0 - y0) / rh);
+	const float nv1 = v0 + (v1 - v0) * ((cy1 - y0) / rh);
+	const SDL_FColor c = fcolor(color);
+	SDL_Vertex v[6] = {
+		{{cx0, cy0}, c, {nu0, nv0}},
+		{{cx1, cy0}, c, {nu1, nv0}},
+		{{cx1, cy1}, c, {nu1, nv1}},
+		{{cx0, cy0}, c, {nu0, nv0}},
+		{{cx1, cy1}, c, {nu1, nv1}},
+		{{cx0, cy1}, c, {nu0, nv1}},
+	};
+	if (SDL_Vertex* at = reserveTris((SDL_Texture*)tex, 6)) SDL_memcpy(at, v, 6 * sizeof(SDL_Vertex));
+}
+#endif
+
 void rect(float x, float y, float w, float h, u32 color) {
 	float x0, y0;
 	toScreen(x, y, &x0, &y0);

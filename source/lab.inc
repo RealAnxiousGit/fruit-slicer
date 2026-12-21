@@ -3086,6 +3086,54 @@ static void labFinish(Input& in) {
 			sGame.orc.seededCustom = wasSeeded;
 			(void)wasPass;
 		}
+		// 2.2.0 Milestone C verification: Gallery scan, stem strip, multi-select, rename, delete.
+		{
+#if PORT_GALLERY
+			labCheck(PORT_GALLERY == 1, "2.2.0 PORT_GALLERY enabled on desktop");
+			labCheck(kRecordsCount == 7 && strcmp(kRecordsButtons[6].label, "Gallery") == 0,
+			         "2.2.0 Records menu includes 6th Gallery tile on desktop");
+			const char* dir = gallery::screenshotsDir();
+			char p1[600], p2[600], r1[600] = {};
+			snprintf(p1, sizeof p1, "%s/__lab_gal_a.png", dir);
+			snprintf(p2, sizeof p2, "%s/__lab_gal_b.png", dir);
+			const unsigned char tinyPng[] = {
+				0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,
+				0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,
+				0x89,0x00,0x00,0x00,0x0D,0x49,0x44,0x41,0x54,0x78,0x9C,0x63,0xF8,0xCF,0xC0,0xF0,
+				0x1F,0x00,0x05,0x00,0x01,0xFF,0x89,0x99,0x3D,0x1D,0x00,0x00,0x00,0x00,0x49,0x45,
+				0x4E,0x44,0xAE,0x42,0x60,0x82
+			};
+			FILE* fa = fopen(p1, "wb");
+			if (fa) { fwrite(tinyPng, 1, sizeof tinyPng, fa); fclose(fa); }
+			FILE* fb = fopen(p2, "wb");
+			if (fb) { fwrite(tinyPng, 1, sizeof tinyPng, fb); fclose(fb); }
+			galRescan();
+			bool foundA = false, foundB = false, noExt = true;
+			for (int i = 0; i < sGalCount; i++) {
+				if (strcmp(sGalItems[i].name, "__lab_gal_a") == 0) foundA = true;
+				if (strcmp(sGalItems[i].name, "__lab_gal_b") == 0) foundB = true;
+				if (strstr(sGalItems[i].name, ".png")) noExt = false;
+			}
+			labCheck(foundA && foundB && noExt, "2.2.0 Gallery scan finds PNGs and strips file extension");
+			// Test Ctrl/Shift multi-select & View/Edit grey-out with 2+ selected.
+			galClearSelection();
+			if (sGalCount >= 2) {
+				galApplySelect(0, false, false);
+				galApplySelect(1, true, false);
+				labCheck(galSelectedCount() == 2 && !galMenuItemEnabled(0, 2) && !galMenuItemEnabled(3, 2) && galMenuItemEnabled(1, 2) && galMenuItemEnabled(5, 2),
+				         "2.2.0 Gallery multi-select disables View/Edit while keeping Rename/Delete enabled");
+			}
+			const bool renOk = gallery::renameItem(p1, "__lab_gal_renamed", r1, sizeof r1);
+			labCheck(renOk && strstr(r1, "__lab_gal_renamed.png") != nullptr,
+			         "2.2.0 Gallery rename preserves .png extension on disk");
+			const bool del1 = gallery::deleteItem(renOk ? r1 : p1);
+			const bool del2 = gallery::deleteItem(p2);
+			labCheck(del1 && del2, "2.2.0 Gallery delete removes screenshots from disk");
+			galRescan();
+#else
+			labCheck(kRecordsCount == 6, "2.2.0 Records menu hides Gallery tile on non-desktop ports");
+#endif
+		}
 		step = 1;
 #if PORT_3DS
 		labSummary();

@@ -52,7 +52,8 @@ enum Screen {
 	SCREEN_LOADING, SCREEN_TITLE, SCREEN_MODES, SCREEN_OPTIONS, SCREEN_SECTION, SCREEN_CREDITS, SCREEN_HOWTO, SCREEN_GUIDES, SCREEN_SHOP,
 	SCREEN_RECORDS, SCREEN_APPEARANCE, SCREEN_RADIO, SCREEN_ACHIEVEMENTS, SCREEN_MODS,
 	SCREEN_JOURNAL, SCREEN_STATS, SCREEN_BEAT, SCREEN_BEATTOOL, SCREEN_UPDATE,
-	SCREEN_GAME, SCREEN_PAUSE, SCREEN_RESULT, SCREEN_BENCH, SCREEN_HDR_CALIBRATE, SCREEN_PASS_TURN, SCREEN_PASS_BOARD, SCREEN_LATENCY, SCREEN_BOSS_TEST, SCREEN_COUNT
+	SCREEN_GAME, SCREEN_PAUSE, SCREEN_RESULT, SCREEN_BENCH, SCREEN_HDR_CALIBRATE, SCREEN_PASS_TURN, SCREEN_PASS_BOARD, SCREEN_LATENCY, SCREEN_BOSS_TEST,
+	SCREEN_GALLERY, SCREEN_PHOTO_EDITOR, SCREEN_COUNT
 };
 
 static Screen sScreen = SCREEN_LOADING;
@@ -89,8 +90,10 @@ static float sSlideT = 0;
 static Screen sSlideFrom = SCREEN_TITLE;
 static float sSlideDir = 1;
 static float sFade = 0;       // 0 clear, 1 black
+#if PORT_GALLERY
 static float sShotFlashT = 0.0f;
 static bool sShotFlashArmed = false;
+#endif
 #if !PORT_3DS
 namespace gfx { void requestShot(const char* path); }
 #endif
@@ -2668,6 +2671,10 @@ static void topPanel(float x, float y, float w, float h);
 #include "radio.inc"
 #include "achievements.inc"
 #include "mods_ui.inc"
+#if PORT_GALLERY
+#include "gallery.inc"
+static void openPhotoEditor(const char*) { galToast("Photo Editor coming next"); }
+#endif
 
 // Moves dir pages along, wrapping past either end. The old page slides out as the new one comes in.
 static void turnModePage(int dir) {
@@ -5755,6 +5762,11 @@ static void drawTopContent(Screen screen) {
 		case SCREEN_MODS:
 			drawModsTop();
 			break;
+#if PORT_GALLERY
+		case SCREEN_GALLERY:
+			drawGalleryTop();
+			break;
+#endif
 		case SCREEN_JOURNAL:
 			drawJournalTop();
 			break;
@@ -6488,6 +6500,12 @@ static void drawBottomContent(Screen screen) {
 			drawMenuBack();
 			drawMods();
 			break;
+#if PORT_GALLERY
+		case SCREEN_GALLERY:
+			drawMenuBack();
+			drawGalleryBottom();
+			break;
+#endif
 		case SCREEN_JOURNAL:
 			drawMenuBack();
 			drawJournal();
@@ -7250,6 +7268,9 @@ static void updateFrame(const Input& in, bool wasTouching) {
 				sStatsTab = 0;
 				goTo(SCREEN_STATS, 1);
 			}
+#if PORT_GALLERY
+			else if (t == 6) openGallery();
+#endif
 			break;
 		}
 		case SCREEN_APPEARANCE: {
@@ -7272,6 +7293,11 @@ static void updateFrame(const Input& in, bool wasTouching) {
 		case SCREEN_MODS:
 			if (!blocked) updateMods(in, wasTouching);
 			break;
+#if PORT_GALLERY
+		case SCREEN_GALLERY:
+			if (!blocked) updateGallery(in, wasTouching);
+			break;
+#endif
 		case SCREEN_JOURNAL:
 			if (!blocked) updateJournal(in, wasTouching);
 			break;
@@ -7778,12 +7804,14 @@ static void drawFrame() {
 			drawAchToast(wx, wy, ww);
 		}
 		if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
+#if PORT_GALLERY
 		if (sShotFlashT > 0.0f) {
 			float fx, fy, fw, fh;
 			gfx::beginCorner();
 			gfx::windowArea(&fx, &fy, &fw, &fh);
 			gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
 		}
+#endif
 		gfx::endFrame();
 		return;
 	}
@@ -7886,13 +7914,18 @@ static void drawFrame() {
 		gfx::windowArea(&wx, &wy, &ww, &wh);
 		drawAchToast(wx, wy, ww);
 	}
+#if PORT_GALLERY
+	drawGalleryOverlay();
+#endif
 	if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
+#if PORT_GALLERY
 	if (sShotFlashT > 0.0f) {
 		float fx, fy, fw, fh;
 		gfx::beginCorner();
 		gfx::windowArea(&fx, &fy, &fw, &fh);
 		gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
 	}
+#endif
 	gfx::endFrame();
 }
 #endif
@@ -8205,7 +8238,7 @@ bool app::frame(Input& in, int steps) {
 	const u64 profModels = svcGetSystemTick();
 #endif
 	audio::update(steps * kDt);
-#if !PORT_3DS
+#if PORT_GALLERY
 	if (sShotFlashT > 0.0f) sShotFlashT = fmaxf(0.0f, sShotFlashT - steps * kDt);
 	if (sShotFlashArmed) {
 		sShotFlashArmed = false;

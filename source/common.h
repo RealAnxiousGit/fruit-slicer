@@ -265,6 +265,10 @@ struct Input {
 	float stickX, stickY;  // a stick (or two added up), -1 to 1, down is positive
 	bool stickSlice;       // the slice button: right trigger, or A, L or R on a 3DS
 	u8 mode;               // 0 keep current, 1+InputMode sets gInputMode explicitly
+	bool rightDown, ctrlHeld, shiftHeld;  // desktop Gallery/Photo Editor context menu & multi-select
+	int rx, ry;
+	bool middleHeld, spaceHeld;           // desktop Photo Editor pan
+	u8 editorCmd;                         // 1=undo, 2=redo, 4=compareHeld, 8=zoomIn, 16=zoomOut, 32=esc
 };
 
 // Sound pans with position on the field.

@@ -119,6 +119,9 @@ void sprite(SheetId sheet, int idx, float x, float y, float sx = 1, float sy = 1
 void image(SheetId sheet, int idx, float x, float y, float w, float h, u32 color = WHITE);
 // Part of a sprite, from (u0, v0) to (u1, v1) with 0 to 1 across it. A backwards range mirrors it.
 void imagePart(SheetId sheet, int idx, float x, float y, float w, float h, float u0, float v0, float u1, float v1, u32 color = WHITE);
+#if PORT_GALLERY
+void drawExternal(void* tex, float x, float y, float w, float h, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1, u32 color = WHITE);
+#endif
 void rect(float x, float y, float w, float h, u32 color);
 void tri(float x0, float y0, u32 c0, float x1, float y1, u32 c1, float x2, float y2, u32 c2);
 float textWidth(const char* s, float scale);

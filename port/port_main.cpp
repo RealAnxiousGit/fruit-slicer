@@ -22,7 +22,9 @@
 #include "render.h"
 
 namespace port {
+#if PORT_GALLERY
 static bool sShotPending = false;
+#endif
 static bool sRestartPending = false;
 struct AssetFile {
 	SDL_IOStream* io;
@@ -320,8 +322,8 @@ int main(int, char**) {
 
 	app::showLoading();
 
-	bool held = false, moved = false;
-	float mx = 0, my = 0;
+	bool held = false, moved = false, midHeld = false;
+	float mx = 0, my = 0, rmx = 0, rmy = 0;
 	u32 keysHeld = 0;
 	Uint64 lastTouchMs = 0;
 	const Uint64 kStep = 1000000000ull / 60;
@@ -419,7 +421,11 @@ int main(int, char**) {
 				case SDL_EVENT_KEY_DOWN: {
 					u32 b = keyBits(e.key.key);
 					const bool handledText = port::textKey(e.key.key);
-					const bool sysShortcut = e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || e.key.key == SDLK_F3 || e.key.key == SDLK_F2 || e.key.key == SDLK_R;
+					const bool sysShortcut = e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || e.key.key == SDLK_F3
+#if PORT_GALLERY
+					    || e.key.key == SDLK_F2
+#endif
+					    || e.key.key == SDLK_R;
 					if (e.key.key != SDLK_AC_BACK && (b != 0 || sysShortcut || handledText)) in.mode = 1 + INPUT_KEYMOUSE;
 					if (handledText) break;
 					if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
@@ -430,10 +436,27 @@ int main(int, char**) {
 						if (!e.key.repeat) port::toggleOverlay();
 						break;
 					}
+#if PORT_GALLERY
 					if (e.key.key == SDLK_F2) {
 						if (!e.key.repeat) port::sShotPending = true;
 						break;
 					}
+					if (!port::sTyping) {
+						const bool ctrl = (e.key.mod & SDL_KMOD_CTRL) != 0;
+						const bool shift = (e.key.mod & SDL_KMOD_SHIFT) != 0;
+						if (ctrl && e.key.key == SDLK_Z) {
+							in.editorCmd |= shift ? 2 : 1;
+							break;
+						}
+						if (ctrl && e.key.key == SDLK_Y) {
+							in.editorCmd |= 2;
+							break;
+						}
+						if (e.key.key == SDLK_EQUALS || e.key.key == SDLK_KP_PLUS) in.editorCmd |= 8;
+						if (e.key.key == SDLK_MINUS || e.key.key == SDLK_KP_MINUS) in.editorCmd |= 16;
+						if (e.key.key == SDLK_ESCAPE && !e.key.repeat) in.editorCmd |= 32;
+					}
+#endif
 					if (e.key.key == SDLK_R && !port::sTyping) {
 						if (!e.key.repeat) port::sRestartPending = true;
 						break;
@@ -479,6 +502,14 @@ int main(int, char**) {
 						my = e.button.y;
 						held = true;
 						pressedNow = true;
+					} else if (e.button.button == SDL_BUTTON_RIGHT) {
+						rmx = e.button.x;
+						rmy = e.button.y;
+						in.rightDown = true;
+					} else if (e.button.button == SDL_BUTTON_MIDDLE) {
+						mx = e.button.x;
+						my = e.button.y;
+						midHeld = true;
 					}
 					break;
 				case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -488,6 +519,8 @@ int main(int, char**) {
 						// A quick tap on a slow device can start and end between two frames. The game still sees it.
 						if (pressedNow) releaseAfter = true;
 						else held = false;
+					} else if (e.button.button == SDL_BUTTON_MIDDLE) {
+						midHeld = false;
 					}
 					break;
 				case SDL_EVENT_GAMEPAD_ADDED:
@@ -565,6 +598,27 @@ int main(int, char**) {
 		in.tx = tx;
 		in.ty = ty;
 		in.touching = held;
+#if PORT_GALLERY
+		{
+			const SDL_Keymod mods = SDL_GetModState();
+			in.ctrlHeld = (mods & SDL_KMOD_CTRL) != 0;
+			in.shiftHeld = (mods & SDL_KMOD_SHIFT) != 0;
+			in.middleHeld = midHeld;
+			const bool* ks = SDL_GetKeyboardState(nullptr);
+			if (ks && !port::sTyping) {
+				in.spaceHeld = ks[SDL_SCANCODE_SPACE];
+				if (ks[SDL_SCANCODE_BACKSLASH]) in.editorCmd |= 4;
+			}
+			float rpx = rmx, rpy = rmy;
+			if (winW > 0 && winH > 0 && pixW > 0 && pixH > 0) {
+				rpx = rmx * ((float)pixW / (float)winW);
+				rpy = rmy * ((float)pixH / (float)winH);
+			}
+			rpx *= gfx::renderScaleNow();
+			rpy *= gfx::renderScaleNow();
+			gfx::windowToGame(rpx, rpy, false, &in.rx, &in.ry);
+		}
+#endif
 		in.hoverSlice = false;
 #if PORT_MOUSE
 		// Slice Without Holding: moving the mouse slices gameplay via hoverSlice, without faking UI clicks.
@@ -697,14 +751,18 @@ void applyRawMouse() {
 }
 
 bool screenshotTriggered() {
+#if PORT_GALLERY
 	const bool v = sShotPending;
 	sShotPending = false;
 	return v;
+#else
+	return false;
+#endif
 }
 
 bool nextScreenshotPath(char* out, int size) {
 	if (!out || size <= 0) return false;
-#if PORT_ANDROID
+#if !PORT_GALLERY
 	return false;
 #else
 	char name[64];

@@ -7,8 +7,14 @@ static const Button kRecordsButtons[] = {
 	{24, 54, 88, 74, "Appearance"},
 	{116, 54, 88, 74, "Radio"},
 	{208, 54, 88, 74, "Achievements"},
+#if PORT_GALLERY
+	{24, 136, 88, 74, "Journal"},
+	{116, 136, 88, 74, "Stats"},
+	{208, 136, 88, 74, "Gallery"},
+#else
 	{68, 136, 90, 74, "Journal"},
 	{162, 136, 90, 74, "Stats"},
+#endif
 };
 static constexpr int kRecordsCount = sizeof kRecordsButtons / sizeof kRecordsButtons[0];
 
@@ -42,6 +48,9 @@ static const char* recordsHint(int f) {
 		"Personal records, StreetPass and Global Top 100.",
 #else
 		"Personal records and Global Top 100.",
+#endif
+#if PORT_GALLERY
+		"Browse, zoom, edit and export F2 screenshots.",
 #endif
 	};
 	return kRecHints[f >= 0 && f < kRecordsCount ? f : 0];

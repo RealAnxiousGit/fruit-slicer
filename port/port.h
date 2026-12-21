@@ -20,6 +20,7 @@
 #define PORT_HAS_VORBIS 1  // recorded Shop music ships as Ogg Vorbis here
 #define PORT_CUSTOM_MUSIC (!PORT_WEB)  // the player's own songs for Beat Slice, from a Custom Music folder
 #define PORT_QUIT_BOMB (!PORT_WEB)     // the Quit Game bomb on the title; a browser tab can't close itself
+#define PORT_GALLERY (!PORT_3DS && !PORT_ANDROID && !PORT_WEB)  // F2 screenshots, Gallery & Photo Editor (Windows/Linux only)
 #define PORT_TWO_SCREENS 0
 #define PORT_HAS_SENSITIVITY PORT_ANDROID
 #define PORT_PAUSE_BUTTON 1            // dynamic touch buttons (touchUiActive()) across the unified Universal port
