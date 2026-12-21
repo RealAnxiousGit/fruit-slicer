@@ -97,6 +97,8 @@ void beginField();
 void fadeAll(float alpha);
 // The field's size, in game units, for a window this wide over its height (see gFieldW in port.h).
 void fieldFor(float aspect, float* w, float* h);
+// Desktop high-res playfield headroom multiplier (1.0 on <= 900px / mobile / web, larger on 1440p/4K).
+float fieldHeadroomFor(float pixelH);
 #endif
 
 // Test hook: draws both eyes as if the 3D slider were all the way up, even on a 2DS.
@@ -127,6 +129,8 @@ void rect(float x, float y, float w, float h, u32 color);
 void tri(float x0, float y0, u32 c0, float x1, float y1, u32 c1, float x2, float y2, u32 c2);
 float textWidth(const char* s, float scale);
 void text(const char* s, float x, float y, float scale, u32 color = WHITE, Align align = ALIGN_LEFT);
+// Outline-free filled glyph run for clean dark text on light studio UI surfaces.
+void textPlain(const char* s, float x, float y, float scale, u32 color = WHITE, Align align = ALIGN_LEFT);
 // One letter centred on x, top at y, sx and sy its width and height scales. Text laid out by hand (the
 // ring round a menu fruit) draws all its letters with fill false, then all again with fill true.
 void glyph(char c, float x, float y, float sx, float sy, u32 color, bool fill);

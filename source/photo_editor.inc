@@ -666,15 +666,253 @@ static void edApplyAspectPreset(int preset) {
 	sEdExpEstDirty = true;
 }
 
+// ---- Light Studio Palette (3 neutrals + 1 Cobalt accent) ----
+static inline u32 edCanvasBg() { return rgba(232, 236, 241, 255); }
+static inline u32 edSurface() { return rgba(255, 255, 255, 255); }
+static inline u32 edCardBg() { return rgba(247, 249, 252, 255); }
+static inline u32 edSegTrack() { return rgba(238, 242, 246, 255); }
+static inline u32 edHoverBg() { return rgba(241, 245, 249, 255); }
+static inline u32 edBorder() { return rgba(223, 228, 236, 255); }
+static inline u32 edCardBorder() { return rgba(230, 235, 242, 255); }
+static inline u32 edBorderStrong() { return rgba(203, 213, 225, 255); }
+static inline u32 edInk() { return rgba(24, 32, 44, 255); }
+static inline u32 edMuted() { return rgba(96, 110, 130, 255); }
+static inline u32 edDisabledInk() { return rgba(168, 178, 194, 255); }
+static inline u32 edAccent() { return rgba(37, 99, 235, 255); }
+static inline u32 edAccentHover() { return rgba(29, 78, 216, 255); }
+static inline u32 edAccentSoft() { return rgba(239, 244, 255, 255); }
+static inline u32 edAccentRing() { return rgba(191, 219, 254, 255); }
+static inline u32 edTrackOff() { return rgba(226, 232, 240, 255); }
+static inline u32 edDividerSoft() { return rgba(237, 241, 247, 255); }
+
+// ---- Smooth Rounded Geometry & Outline-Free Typography Helpers ----
+static void edFillCircle(float cx, float cy, float r, u32 col) {
+	if (r <= 0.1f) return;
+	constexpr int kSeg = 16;
+	constexpr float kStep = 6.283185307f / kSeg;
+	for (int i = 0; i < kSeg; i++) {
+		const float a0 = i * kStep, a1 = (i + 1) * kStep;
+		gfx::tri(cx, cy, col,
+		         cx + cosf(a0) * r, cy + sinf(a0) * r, col,
+		         cx + cosf(a1) * r, cy + sinf(a1) * r, col);
+	}
+}
+
+static void edCornerFan(float cx, float cy, float r, float startAngle, u32 col) {
+	constexpr int kSeg = 6;
+	constexpr float kStep = 1.570796327f / kSeg;
+	for (int i = 0; i < kSeg; i++) {
+		const float a0 = startAngle + i * kStep, a1 = startAngle + (i + 1) * kStep;
+		gfx::tri(cx, cy, col,
+		         cx + cosf(a0) * r, cy + sinf(a0) * r, col,
+		         cx + cosf(a1) * r, cy + sinf(a1) * r, col);
+	}
+}
+
+static void edRoundRect(float x, float y, float w, float h, float r, u32 col) {
+	if (w <= 0.0f || h <= 0.0f) return;
+	const float mr = fminf(w, h) * 0.5f;
+	r = clampf(r, 0.0f, mr);
+	if (r <= 0.25f) {
+		gfx::rect(x, y, w, h, col);
+		return;
+	}
+	gfx::rect(x + r, y, w - r * 2.0f, h, col);
+	gfx::rect(x, y + r, r, h - r * 2.0f, col);
+	gfx::rect(x + w - r, y + r, r, h - r * 2.0f, col);
+	edCornerFan(x + w - r, y + h - r, r, 0.0f, col);
+	edCornerFan(x + r, y + h - r, r, 1.570796327f, col);
+	edCornerFan(x + r, y + r, r, 3.141592654f, col);
+	edCornerFan(x + w - r, y + r, r, 4.712388980f, col);
+}
+
+static void edCornerArc(float cx, float cy, float rIn, float rOut, float startAngle, u32 col) {
+	constexpr int kSeg = 6;
+	constexpr float kStep = 1.570796327f / kSeg;
+	for (int i = 0; i < kSeg; i++) {
+		const float a0 = startAngle + i * kStep, a1 = startAngle + (i + 1) * kStep;
+		const float c0 = cosf(a0), s0 = sinf(a0);
+		const float c1 = cosf(a1), s1 = sinf(a1);
+		const float ix0 = cx + c0 * rIn, iy0 = cy + s0 * rIn;
+		const float ox0 = cx + c0 * rOut, oy0 = cy + s0 * rOut;
+		const float ix1 = cx + c1 * rIn, iy1 = cy + s1 * rIn;
+		const float ox1 = cx + c1 * rOut, oy1 = cy + s1 * rOut;
+		gfx::tri(ix0, iy0, col, ox0, oy0, col, ox1, oy1, col);
+		gfx::tri(ix0, iy0, col, ox1, oy1, col, ix1, iy1, col);
+	}
+}
+
+static void edRoundBorder(float x, float y, float w, float h, float r, float t, u32 col) {
+	if (w <= 0.0f || h <= 0.0f || t <= 0.0f) return;
+	const float mr = fminf(w, h) * 0.5f;
+	r = clampf(r, 0.0f, mr);
+	const float rIn = fmaxf(0.0f, r - t);
+	if (r <= 0.25f) {
+		gfx::rect(x, y, w, t, col);
+		gfx::rect(x, y + h - t, w, t, col);
+		gfx::rect(x, y + t, t, h - t * 2.0f, col);
+		gfx::rect(x + w - t, y + t, t, h - t * 2.0f, col);
+		return;
+	}
+	gfx::rect(x + r, y, w - r * 2.0f, t, col);
+	gfx::rect(x + r, y + h - t, w - r * 2.0f, t, col);
+	gfx::rect(x, y + r, t, h - r * 2.0f, col);
+	gfx::rect(x + w - t, y + r, t, h - r * 2.0f, col);
+	edCornerArc(x + w - r, y + h - r, rIn, r, 0.0f, col);
+	edCornerArc(x + r, y + h - r, rIn, r, 1.570796327f, col);
+	edCornerArc(x + r, y + r, rIn, r, 3.141592654f, col);
+	edCornerArc(x + w - r, y + r, rIn, r, 4.712388980f, col);
+}
+
+static void edSoftShadow(float x, float y, float w, float h, float r, float spread, float maxAlpha) {
+	const int a0 = (int)(maxAlpha * 0.26f);
+	const int a1 = (int)(maxAlpha * 0.42f);
+	const int a2 = (int)(maxAlpha * 0.65f);
+	edRoundRect(x - spread, y - spread * 0.25f + spread * 0.55f, w + spread * 2.0f, h + spread * 1.4f, r + spread * 0.8f, rgba(15, 23, 42, a0));
+	edRoundRect(x - spread * 0.55f, y + spread * 0.30f, w + spread * 1.1f, h + spread * 0.7f, r + spread * 0.45f, rgba(15, 23, 42, a1));
+	edRoundRect(x - 0.5f, y + spread * 0.20f, w + 1.0f, h + spread * 0.25f, r + 0.5f, rgba(15, 23, 42, a2));
+}
+
+static void edFitPlain(const char* s, float x, float y, float scale, float maxW, u32 col, Align align) {
+	if (!s || !s[0]) return;
+	const float w = gfx::textWidth(s, scale);
+	float sc = scale;
+	if (w > maxW && maxW > 4.0f) sc = scale * (maxW / w);
+	const float dy = (scale - sc) * 14.0f;
+	gfx::textPlain(s, x, y + dy, sc, col, align);
+}
+
+// Compute crisp vertically centered y offset for gfx::textPlain inside a box of height h.
+static inline float edTextMidY(float y, float h, float scale) {
+	return y + h * 0.5f - scale * 15.5f;
+}
+
+static void edSliderTrack(float x, float y, float w, float h, float t01, bool bipolar) {
+	t01 = clampf(t01, 0.0f, 1.0f);
+	const float r = h * 0.5f;
+	edRoundRect(x, y, w, h, r, edTrackOff());
+	if (bipolar) {
+		const float mid = x + w * 0.5f;
+		const float px = x + w * t01;
+		const float fx = fminf(mid, px);
+		const float fw = fabsf(px - mid);
+		if (fw > 1.0f) edRoundRect(fx, y, fw, h, r, edAccent());
+		gfx::rect(mid - 0.5f, y - 1.5f, 1.0f, h + 3.0f, edBorderStrong());
+	} else {
+		const float fw = w * t01;
+		if (fw > 1.0f) edRoundRect(x, y, fw, h, r, edAccent());
+	}
+	const float kx = x + w * t01;
+	const float ky = y + h * 0.5f;
+	const float kr = 4.8f;
+	const bool adjusted = bipolar ? fabsf(t01 - 0.5f) > 0.005f : t01 > 0.01f;
+	edFillCircle(kx, ky + 0.9f, kr + 0.6f, rgba(15, 23, 42, 34));
+	edFillCircle(kx, ky, kr, edSurface());
+	edRoundBorder(kx - kr, ky - kr, kr * 2.0f, kr * 2.0f, kr, 1.25f, adjusted ? edAccent() : edBorderStrong());
+}
+
+// ---- Shared Layout Struct (single source of truth for drawing and hit-testing) ----
+struct EdLayout {
+	float wx, wy, ww, wh;
+	float topH;
+	float canvasX, canvasY, canvasW, canvasH;
+	float sideX, sideY, sideW, sideH;
+	float pad;
+	float innerX, innerW;
+
+	// Toolbar controls
+	float backX, backW;
+	float segX, segY, segW, segH, segBtnW;
+	float utilX, utilStep, utilW;
+	float saveX, saveW;
+	float exportX, exportW;
+
+	// Zoom pill
+	float zoomX, zoomY, zoomW, zoomH;
+
+	// Modals
+	float saveMx, saveMy, saveMw, saveMh;
+	float expMx, expMy, expMw, expMh;
+};
+
+static EdLayout edComputeLayout(float wx, float wy, float ww, float wh) {
+	EdLayout L{};
+	L.wx = wx; L.wy = wy; L.ww = ww; L.wh = wh;
+	L.topH = 34.0f;
+	const float sideFrac = clampf(0.32f, 0.28f, 0.35f);
+	L.sideW = clampf(ww * sideFrac, 155.0f, 240.0f);
+	L.canvasW = ww - L.sideW;
+	L.canvasX = wx;
+	L.canvasY = wy + L.topH;
+	L.canvasH = wh - L.topH;
+	L.sideX = wx + L.canvasW;
+	L.sideY = wy + L.topH;
+	L.sideH = wh - L.topH;
+	L.pad = 12.0f;
+	L.innerX = L.sideX + L.pad;
+	L.innerW = L.sideW - L.pad * 2.0f;
+
+	// Toolbar adaptive packing
+	L.backX = wx + 8.0f;
+	L.backW = 24.0f;
+	L.exportW = 58.0f;
+	L.saveW = 48.0f;
+	L.exportX = wx + ww - 8.0f - L.exportW;
+	L.saveX = L.exportX - 6.0f - L.saveW;
+
+	const float availMid = L.saveX - 8.0f - (L.backX + L.backW + 8.0f);
+	L.utilW = 21.0f;
+	L.utilStep = 23.0f;
+	const float utilClusterW = 7.0f * L.utilStep + 6.0f;  // 7 icons + tiny divider gap
+	const float segDesiredW = 204.0f;
+	L.segW = clampf(fminf(segDesiredW, availMid - utilClusterW - 14.0f), 144.0f, 212.0f);
+	L.segH = 24.0f;
+	L.segY = wy + (L.topH - L.segH) * 0.5f;
+	L.segBtnW = (L.segW - 4.0f) * 0.25f;
+
+	// Place segmented control left of utility cluster, centered-ish inside mid area
+	const float midGroupW = L.segW + 12.0f + utilClusterW;
+	const float midStart = (L.backX + L.backW + 10.0f) + fmaxf(0.0f, (availMid - midGroupW) * 0.35f);
+	L.segX = midStart;
+	L.utilX = L.segX + L.segW + 12.0f;
+
+	// Floating bottom-left zoom pill
+	L.zoomW = 86.0f;
+	L.zoomH = 20.0f;
+	L.zoomX = L.canvasX + 12.0f;
+	L.zoomY = L.canvasY + L.canvasH - 30.0f;
+
+	// Modals
+	L.saveMw = 264.0f;
+	L.saveMh = 124.0f;
+	L.saveMx = wx + (ww - L.saveMw) * 0.5f;
+	L.saveMy = wy + (wh - L.saveMh) * 0.5f;
+
+	L.expMw = 340.0f;
+	L.expMh = 244.0f;
+	L.expMx = wx + (ww - L.expMw) * 0.5f;
+	L.expMy = wy + (wh - L.expMh) * 0.5f;
+	return L;
+}
+
+static float edUtilBtnX(const EdLayout& L, int idx) {
+	// Small visual gap between Undo/Redo (0,1), Compare/Fit/200% (2,3,4), Stamp/Hist (5,6)
+	float x = L.utilX + idx * L.utilStep;
+	if (idx >= 2) x += 4.0f;
+	if (idx >= 5) x += 4.0f;
+	return x;
+}
+
 static void edCanvasRect(float wx, float wy, float ww, float wh, float* cx, float* cy, float* cw, float* ch, float* sx, float* sy, float* sw, float* sh) {
-	*cx = wx + 6;
-	*cy = wy + 30;
-	*cw = ww * 0.67f - 10;
-	*ch = wh - 36;
+	const EdLayout L = edComputeLayout(wx, wy, ww, wh);
+	*cx = L.canvasX;
+	*cy = L.canvasY;
+	*cw = L.canvasW;
+	*ch = L.canvasH;
 	const int iw = sEdCompareHeld ? sEdSrcProxy.w : sEdPrevW;
 	const int ih = sEdCompareHeld ? sEdSrcProxy.h : sEdPrevH;
 	float bx, by, bw, bh;
-	galFitRect(iw, ih, *cx + 8, *cy + 8, *cw - 16, *ch - 16, &bx, &by, &bw, &bh);
+	galFitRect(iw, ih, *cx + 16.0f, *cy + 16.0f, *cw - 32.0f, *ch - 48.0f, &bx, &by, &bw, &bh);
 	*sw = bw * sEdZoom;
 	*sh = bh * sEdZoom;
 	*sx = bx + (bw - *sw) * 0.5f + sEdPanX;
@@ -691,98 +929,99 @@ static void edDrawIcon(int ic, float x, float y, float s, u32 col) {
 	const float cx = x + s * 0.5f, cy = y + s * 0.5f;
 	switch (ic) {
 		case EI_BACK:
-			gfx::tri(x + 1, cy, col, x + s * 0.55f, y + 1.5f, col, x + s * 0.55f, y + s - 1.5f, col);
-			gfx::rect(x + s * 0.45f, cy - 1.2f, s * 0.45f, 2.4f, col);
+			gfx::tri(x + 1.0f, cy, col, x + s * 0.52f, y + 1.8f, col, x + s * 0.52f, y + s - 1.8f, col);
+			gfx::rect(x + s * 0.44f, cy - 1.0f, s * 0.44f, 2.0f, col);
 			break;
 		case EI_CROP:
-			gfx::rect(x + 2, y + 0.5f, 1.8f, s * 0.72f, col);
-			gfx::rect(x + 2, y + s * 0.72f, s * 0.72f, 1.8f, col);
-			gfx::rect(x + 0.5f, y + 2.5f, s * 0.72f, 1.6f, col);
-			gfx::rect(x + s * 0.72f, y + 2.5f, 1.6f, s * 0.72f, col);
+			gfx::rect(x + 2.2f, y + 0.6f, 1.4f, s * 0.72f, col);
+			gfx::rect(x + 2.2f, y + s * 0.72f, s * 0.72f, 1.4f, col);
+			gfx::rect(x + 0.6f, y + 2.4f, s * 0.72f, 1.4f, col);
+			gfx::rect(x + s * 0.72f, y + 2.4f, 1.4f, s * 0.72f, col);
 			break;
 		case EI_MARKUP:
-			gfx::tri(x + 1.5f, y + s - 1.5f, col, x + 4.5f, y + s - 2.5f, col, x + s - 2.0f, y + 3.2f, col);
-			gfx::tri(x + 1.5f, y + s - 1.5f, col, x + s - 2.0f, y + 3.2f, col, x + s - 4.0f, y + 1.4f, col);
+			gfx::tri(x + 1.4f, y + s - 1.4f, col, x + 4.4f, y + s - 2.3f, col, x + s - 1.9f, y + 3.2f, col);
+			gfx::tri(x + 1.4f, y + s - 1.4f, col, x + s - 1.9f, y + 3.2f, col, x + s - 3.9f, y + 1.4f, col);
 			break;
 		case EI_FILTERS:
-			gfx::rect(x + 1.5f, y + 2, s - 3, 2.0f, col);
-			gfx::rect(x + 2.8f, y + 5.2f, s - 5.6f, 2.0f, withAlpha(col, 0.85f));
-			gfx::rect(x + 4.0f, y + 8.4f, s - 8.0f, 2.0f, withAlpha(col, 0.7f));
+			gfx::rect(x + 1.4f, y + 2.0f, s - 2.8f, 1.6f, col);
+			gfx::rect(x + 2.7f, y + 5.0f, s - 5.4f, 1.6f, withAlpha(col, 0.78f));
+			gfx::rect(x + 4.0f, y + 8.0f, s - 8.0f, 1.6f, withAlpha(col, 0.56f));
 			break;
 		case EI_COLOR:
 			for (int r = 0; r < 3; r++) {
-				const float yy = y + 2.2f + r * 3.4f;
-				const float kx = x + (r == 0 ? s * 0.65f : (r == 1 ? s * 0.30f : s * 0.52f));
-				gfx::rect(x + 1, yy, s - 2, 1.3f, withAlpha(col, 0.6f));
-				gfx::rect(kx - 1.3f, yy - 1.2f, 2.6f, 3.6f, col);
+				const float yy = y + 2.1f + r * 3.3f;
+				const float kx = x + (r == 0 ? s * 0.66f : (r == 1 ? s * 0.32f : s * 0.54f));
+				gfx::rect(x + 1.0f, yy, s - 2.0f, 1.2f, withAlpha(col, 0.55f));
+				edFillCircle(kx, yy + 0.6f, 1.55f, col);
 			}
 			break;
 		case EI_UNDO:
-			gfx::tri(x + 1, y + 4.5f, col, x + 5, y + 1.5f, col, x + 5, y + 7.5f, col);
-			gfx::rect(x + 4.5f, y + 3.6f, s - 6, 1.8f, col);
-			gfx::rect(x + s - 2.8f, y + 4.5f, 1.8f, 4.5f, col);
-			gfx::rect(x + 4.5f, y + 8.0f, s - 5.5f, 1.6f, col);
+			gfx::tri(x + 0.9f, y + 4.2f, col, x + 4.6f, y + 1.4f, col, x + 4.6f, y + 7.0f, col);
+			gfx::rect(x + 4.2f, y + 3.5f, s - 5.6f, 1.5f, col);
+			gfx::rect(x + s - 2.8f, y + 4.2f, 1.5f, 4.4f, col);
+			gfx::rect(x + 4.2f, y + 7.5f, s - 5.6f, 1.5f, col);
 			break;
 		case EI_REDO:
-			gfx::tri(x + s - 1, y + 4.5f, col, x + s - 5, y + 1.5f, col, x + s - 5, y + 7.5f, col);
-			gfx::rect(x + 1.5f, y + 3.6f, s - 6, 1.8f, col);
-			gfx::rect(x + 1.0f, y + 4.5f, 1.8f, 4.5f, col);
-			gfx::rect(x + 1.0f, y + 8.0f, s - 5.5f, 1.6f, col);
+			gfx::tri(x + s - 0.9f, y + 4.2f, col, x + s - 4.6f, y + 1.4f, col, x + s - 4.6f, y + 7.0f, col);
+			gfx::rect(x + 1.4f, y + 3.5f, s - 5.6f, 1.5f, col);
+			gfx::rect(x + 1.3f, y + 4.2f, 1.5f, 4.4f, col);
+			gfx::rect(x + 1.4f, y + 7.5f, s - 5.6f, 1.5f, col);
 			break;
 		case EI_ORIG:
-			gfx::rect(x + 1, y + 1.5f, s * 0.45f, s - 3, col);
-			gfx::rect(x + s * 0.5f, y + 1.5f, s * 0.45f, 1.5f, col);
-			gfx::rect(x + s * 0.5f, y + s - 3.0f, s * 0.45f, 1.5f, col);
-			gfx::rect(x + s - 2.2f, y + 1.5f, 1.5f, s - 3, col);
+			gfx::rect(x + 1.2f, y + 1.5f, s * 0.42f, s - 3.0f, col);
+			gfx::rect(x + s * 0.5f, y + 1.5f, s * 0.42f, 1.4f, col);
+			gfx::rect(x + s * 0.5f, y + s - 2.9f, s * 0.42f, 1.4f, col);
+			gfx::rect(x + s - 2.4f, y + 1.5f, 1.4f, s - 3.0f, col);
 			break;
 		case EI_FIT:
-			gfx::rect(x + 1, y + 1, 3.5f, 1.5f, col); gfx::rect(x + 1, y + 1, 1.5f, 3.5f, col);
-			gfx::rect(x + s - 4.5f, y + 1, 3.5f, 1.5f, col); gfx::rect(x + s - 2.5f, y + 1, 1.5f, 3.5f, col);
-			gfx::rect(x + 1, y + s - 2.5f, 3.5f, 1.5f, col); gfx::rect(x + 1, y + s - 4.5f, 1.5f, 3.5f, col);
-			gfx::rect(x + s - 4.5f, y + s - 2.5f, 3.5f, 1.5f, col); gfx::rect(x + s - 2.5f, y + s - 4.5f, 1.5f, 3.5f, col);
+			gfx::rect(x + 1.0f, y + 1.0f, 3.2f, 1.4f, col); gfx::rect(x + 1.0f, y + 1.0f, 1.4f, 3.2f, col);
+			gfx::rect(x + s - 4.2f, y + 1.0f, 3.2f, 1.4f, col); gfx::rect(x + s - 2.4f, y + 1.0f, 1.4f, 3.2f, col);
+			gfx::rect(x + 1.0f, y + s - 2.4f, 3.2f, 1.4f, col); gfx::rect(x + 1.0f, y + s - 4.2f, 1.4f, 3.2f, col);
+			gfx::rect(x + s - 4.2f, y + s - 2.4f, 3.2f, 1.4f, col); gfx::rect(x + s - 2.4f, y + s - 4.2f, 1.4f, 3.2f, col);
 			break;
 		case EI_ZOOM:
-			gfx::rect(x + 1.5f, y + 1.5f, 6.2f, 1.5f, col); gfx::rect(x + 1.5f, y + 6.2f, 6.2f, 1.5f, col);
-			gfx::rect(x + 1.5f, y + 1.5f, 1.5f, 6.2f, col); gfx::rect(x + 6.2f, y + 1.5f, 1.5f, 6.2f, col);
-			gfx::tri(x + 6.5f, y + 7.5f, col, x + 7.8f, y + 6.5f, col, x + s - 1, y + s - 1.5f, col);
+			edRoundBorder(x + 1.2f, y + 1.2f, s * 0.62f, s * 0.62f, s * 0.31f, 1.3f, col);
+			gfx::tri(x + s * 0.58f, y + s * 0.69f, col, x + s * 0.69f, y + s * 0.58f, col, x + s - 1.0f, y + s - 1.3f, col);
 			break;
 		case EI_STAMP:
-			gfx::tri(cx, y + 1, col, x + s - 1.5f, cy, col, x + 1.5f, cy, col);
-			gfx::tri(cx, y + s - 1, col, x + s - 1.5f, cy, col, x + 1.5f, cy, col);
+			gfx::tri(cx, y + 1.0f, col, x + s - 1.4f, cy, col, x + 1.4f, cy, col);
+			gfx::tri(cx, y + s - 1.0f, col, x + s - 1.4f, cy, col, x + 1.4f, cy, col);
 			break;
 		case EI_HIST:
-			gfx::rect(x + 1.2f, y + 5.5f, 2.2f, s - 6.5f, col);
-			gfx::rect(x + 4.5f, y + 2.0f, 2.2f, s - 3.0f, col);
-			gfx::rect(x + 7.8f, y + 4.0f, 2.2f, s - 5.0f, col);
+			gfx::rect(x + 1.2f, y + 5.2f, 2.0f, s - 6.2f, col);
+			gfx::rect(x + 4.4f, y + 2.0f, 2.0f, s - 3.0f, col);
+			gfx::rect(x + 7.6f, y + 3.8f, 2.0f, s - 4.8f, col);
 			break;
 		case EI_SAVE:
-			gfx::rect(x + 1.5f, y + 1.5f, s - 3, s - 3, col);
-			gfx::rect(x + 3.2f, y + 1.8f, s - 6.4f, 3.0f, rgba(22, 18, 16, 255));
-			gfx::rect(x + 3.0f, y + s - 4.8f, s - 6.0f, 3.0f, rgba(22, 18, 16, 255));
+			// Clean open-stroke save floppy outline (no hardcoded background cutouts)
+			edRoundBorder(x + 1.3f, y + 1.3f, s - 2.6f, s - 2.6f, 1.4f, 1.25f, col);
+			gfx::rect(x + 3.2f, y + 1.6f, s - 6.4f, 2.6f, withAlpha(col, 0.35f));
+			edRoundBorder(x + 3.0f, y + s - 4.8f, s - 6.0f, 3.4f, 0.6f, 1.1f, col);
 			break;
 		case EI_EXPORT:
-			gfx::tri(cx, y + 1.0f, col, x + s * 0.25f, y + 5.2f, col, x + s * 0.75f, y + 5.2f, col);
-			gfx::rect(cx - 1.1f, y + 4.5f, 2.2f, 4.0f, col);
-			gfx::rect(x + 1.5f, y + s - 3.2f, s - 3.0f, 1.8f, col);
+			gfx::tri(cx, y + 0.9f, col, x + s * 0.24f, y + 4.8f, col, x + s * 0.76f, y + 4.8f, col);
+			gfx::rect(cx - 0.9f, y + 4.2f, 1.8f, 3.8f, col);
+			gfx::rect(x + 1.4f, y + s - 2.9f, s - 2.8f, 1.5f, col);
 			break;
 		case EI_HIGHLIGHT:
-			gfx::rect(x + 1.5f, y + 3.0f, s - 3.0f, 4.2f, withAlpha(col, 0.55f));
-			gfx::rect(x + 1.5f, y + 7.6f, s - 3.0f, 1.5f, col);
+			gfx::rect(x + 1.4f, y + 2.8f, s - 2.8f, 4.0f, withAlpha(col, 0.42f));
+			gfx::rect(x + 1.4f, y + 7.4f, s - 2.8f, 1.4f, col);
 			break;
 		case EI_ERASER:
-			gfx::rect(x + 2, y + 3, s - 4, s - 5, col);
-			gfx::rect(x + 2.8f, y + 5.5f, s - 5.6f, 2.4f, rgba(28, 22, 18, 255));
+			// Clean two-tone tilted eraser block (works on any surface color)
+			edRoundBorder(x + 1.6f, y + 2.6f, s - 3.2f, s - 4.8f, 1.2f, 1.2f, col);
+			gfx::rect(x + 2.6f, y + 3.6f, (s - 5.2f) * 0.5f, s - 6.8f, withAlpha(col, 0.38f));
+			gfx::rect(x + cx - 0.5f, y + 3.6f, 1.0f, s - 6.8f, col);
 			break;
 		case EI_LINE:
-			gfx::tri(x + 1.5f, y + s - 2.0f, col, x + 2.8f, y + s - 1.0f, col, x + s - 1.5f, y + 2.0f, col);
+			gfx::tri(x + 1.4f, y + s - 2.0f, col, x + 2.7f, y + s - 0.9f, col, x + s - 1.4f, y + 1.9f, col);
 			break;
 		case EI_ARROW:
-			gfx::tri(x + s - 1.5f, y + 1.8f, col, x + s - 6.5f, y + 2.2f, col, x + s - 2.2f, y + 6.8f, col);
-			gfx::tri(x + 1.5f, y + s - 2.0f, col, x + 3.0f, y + s - 1.0f, col, x + s - 3.0f, y + 3.0f, col);
+			gfx::tri(x + s - 1.4f, y + 1.7f, col, x + s - 6.2f, y + 2.1f, col, x + s - 2.1f, y + 6.5f, col);
+			gfx::tri(x + 1.4f, y + s - 2.0f, col, x + 2.9f, y + s - 0.9f, col, x + s - 2.8f, y + 2.8f, col);
 			break;
 		case EI_BOX:
-			gfx::rect(x + 1.5f, y + 1.5f, s - 3, 1.5f, col); gfx::rect(x + 1.5f, y + s - 3, s - 3, 1.5f, col);
-			gfx::rect(x + 1.5f, y + 1.5f, 1.5f, s - 3, col); gfx::rect(x + s - 3, y + 1.5f, 1.5f, s - 3, col);
+			edRoundBorder(x + 1.4f, y + 1.4f, s - 2.8f, s - 2.8f, 1.2f, 1.3f, col);
 			break;
 	}
 }
@@ -792,31 +1031,72 @@ static bool edCheckHover(float x, float y, float w, float h, const char* tip) {
 	if (hvr && tip) {
 		sEdTooltip = tip;
 		sEdTipX = x + w * 0.5f;
-		sEdTipY = y + h + 4.0f;
+		sEdTipY = y + h + 5.0f;
 	}
 	return hvr;
 }
 
-static void edSmallBtn(float x, float y, float w, float h, const char* lbl, bool active, bool disabled = false, int icon = -1, const char* tip = nullptr) {
+enum EdBtnStyle {
+	EBS_SECONDARY = 0,  // White rounded surface + hairline border
+	EBS_PRIMARY = 1,    // Solid Cobalt Blue rounded button + white text
+	EBS_GHOST = 2,      // Transparent until hovered
+	EBS_SEGMENT = 3     // Elevated white rounded pill inside segmented track
+};
+
+static void edBtn(float x, float y, float w, float h, const char* lbl, bool active, bool disabled = false, int icon = -1, const char* tip = nullptr, int style = EBS_SECONDARY, float r = 5.0f) {
 	const bool hvr = !sEdSaveModal && !sEdExportModal && edCheckHover(x, y, w, h, tip);
-	const u32 bg = disabled ? rgba(32, 26, 24, 185) : (active ? rgba(196, 138, 34, 255) : (hvr ? rgba(78, 56, 38, 250) : rgba(48, 36, 28, 238)));
-	const u32 fg = disabled ? rgba(125, 115, 105, 165) : (active ? WHITE : COL_CREAM);
-	gfx::rect(x, y, w, h, bg);
-	const u32 bd = disabled ? rgba(62, 52, 46, 150) : (active ? COL_ACCENT : (hvr ? withAlpha(COL_ACCENT, 0.72f) : rgba(92, 70, 52, 190)));
-	gfx::rect(x, y, w, 1.0f, bd);
-	gfx::rect(x, y + h - 1.0f, w, 1.0f, bd);
-	gfx::rect(x, y, 1.0f, h, bd);
-	gfx::rect(x + w - 1.0f, y, 1.0f, h, bd);
-	if (icon >= 0) {
-		const float isz = fminf(11.0f, h - 6.0f);
-		if (lbl && lbl[0]) {
-			edDrawIcon(icon, x + 4.0f, y + (h - isz) * 0.5f, isz, fg);
-			fitText(lbl, x + 16.0f + (w - 18.0f) * 0.5f, y + h * 0.5f - 4.2f, 0.25f, w - 19.0f, fg, ALIGN_CENTER);
+	u32 bg = rgba(0, 0, 0, 0);
+	u32 bd = rgba(0, 0, 0, 0);
+	u32 fg = edInk();
+	u32 icCol = edMuted();
+
+	if (style == EBS_PRIMARY) {
+		bg = disabled ? edTrackOff() : (hvr ? edAccentHover() : edAccent());
+		fg = disabled ? edDisabledInk() : WHITE;
+		icCol = fg;
+	} else if (style == EBS_GHOST) {
+		bg = disabled ? rgba(0, 0, 0, 0) : (active ? edAccentSoft() : (hvr ? edHoverBg() : rgba(0, 0, 0, 0)));
+		bd = (!disabled && active) ? edAccentRing() : rgba(0, 0, 0, 0);
+		fg = disabled ? edDisabledInk() : (active ? edAccent() : edInk());
+		icCol = fg;
+	} else if (style == EBS_SEGMENT) {
+		if (active) {
+			edSoftShadow(x, y, w, h, r, 2.0f, 24.0f);
+			bg = edSurface();
+			bd = edCardBorder();
+			fg = edInk();
+			icCol = edAccent();
 		} else {
-			edDrawIcon(icon, x + (w - isz) * 0.5f, y + (h - isz) * 0.5f, isz, fg);
+			bg = hvr ? rgba(255, 255, 255, 130) : rgba(0, 0, 0, 0);
+			fg = hvr ? edInk() : edMuted();
+			icCol = fg;
 		}
 	} else {
-		fitText(lbl, x + w * 0.5f, y + h * 0.5f - 4.5f, 0.26f, w - 6, fg, ALIGN_CENTER);
+		bg = disabled ? edCardBg() : (active ? edAccentSoft() : (hvr ? edHoverBg() : edSurface()));
+		bd = disabled ? edCardBorder() : (active ? edAccent() : (hvr ? edBorderStrong() : edBorder()));
+		fg = disabled ? edDisabledInk() : (active ? edAccent() : edInk());
+		icCol = fg;
+	}
+
+	if ((bg >> 24) > 0) edRoundRect(x, y, w, h, r, bg);
+	if ((bd >> 24) > 0) edRoundBorder(x, y, w, h, r, 1.0f, bd);
+
+	if (icon >= 0) {
+		const float isz = fminf(10.5f, h - 7.0f);
+		if (lbl && lbl[0]) {
+			const float maxTw = w - isz - 12.0f;
+			const float sc = 0.25f;
+			const float tw = fminf(maxTw, gfx::textWidth(lbl, sc));
+			const float totalW = isz + 4.0f + tw;
+			const float sx = x + (w - totalW) * 0.5f;
+			edDrawIcon(icon, sx, y + (h - isz) * 0.5f, isz, icCol);
+			edFitPlain(lbl, sx + isz + 4.0f, edTextMidY(y, h, sc), sc, maxTw, fg, ALIGN_LEFT);
+		} else {
+			edDrawIcon(icon, x + (w - isz) * 0.5f, y + (h - isz) * 0.5f, isz, icCol);
+		}
+	} else if (lbl && lbl[0]) {
+		const float sc = 0.25f;
+		edFitPlain(lbl, x + w * 0.5f, edTextMidY(y, h, sc), sc, w - 10.0f, fg, ALIGN_CENTER);
 	}
 }
 
@@ -854,14 +1134,20 @@ static void drawPhotoEditorOverlay() {
 	float wx, wy, ww, wh;
 	gfx::beginCorner();
 	gfx::windowArea(&wx, &wy, &ww, &wh);
-	gfx::rect(wx, wy, ww, wh, rgba(14, 12, 14, 255));
+	const EdLayout L = edComputeLayout(wx, wy, ww, wh);
 
-	// Studio top toolbar with gold accent line & vector icon buttons
-	gfx::rect(wx, wy, ww, 28, rgba(24, 19, 17, 255));
-	gfx::rect(wx, wy + 27, ww, 1.5f, withAlpha(COL_ACCENT, 0.55f));
-	float tx = wx + 4;
-	edSmallBtn(tx, wy + 4, 22, 20, "", false, false, EI_BACK, "Back to Gallery (Esc)"); tx += 25;
-	gfx::rect(tx, wy + 6, 1, 16, rgba(95, 76, 58, 120)); tx += 4;
+	// Light studio canvas backdrop
+	gfx::rect(wx, wy, ww, wh, edCanvasBg());
+
+	// Crisp white top bar with hairline separator
+	gfx::rect(wx, wy, ww, L.topH, edSurface());
+	gfx::rect(wx, wy + L.topH - 1.0f, ww, 1.0f, edBorder());
+
+	// Back button
+	edBtn(L.backX, wy + 6.0f, L.backW, 22.0f, "", false, false, EI_BACK, "Back to Gallery (Esc)", EBS_GHOST, 5.0f);
+
+	// Centered segmented tool switcher
+	edRoundRect(L.segX, L.segY, L.segW, L.segH, 6.5f, edSegTrack());
 	static const char* const toolNames[4] = {"Crop", "Mark", "Filter", "Color"};
 	static const int toolIcons[4] = {EI_CROP, EI_MARKUP, EI_FILTERS, EI_COLOR};
 	static const char* const toolTips[4] = {
@@ -871,176 +1157,236 @@ static void drawPhotoEditorOverlay() {
 		"12-Slider Color Correction"
 	};
 	for (int i = 0; i < 4; i++) {
-		edSmallBtn(tx, wy + 4, 48, 20, toolNames[i], sEdTool == i, false, toolIcons[i], toolTips[i]);
-		tx += 50;
+		edBtn(L.segX + 2.0f + i * L.segBtnW, L.segY + 2.0f, L.segBtnW, L.segH - 4.0f,
+		      toolNames[i], sEdTool == i, false, toolIcons[i], toolTips[i], EBS_SEGMENT, 5.0f);
 	}
-	gfx::rect(tx, wy + 6, 1, 16, rgba(95, 76, 58, 120)); tx += 4;
-	edSmallBtn(tx, wy + 4, 22, 20, "", false, sEdUndo.empty(), EI_UNDO, "Undo (Ctrl+Z)"); tx += 24;
-	edSmallBtn(tx, wy + 4, 22, 20, "", false, sEdRedo.empty(), EI_REDO, "Redo (Ctrl+Y)"); tx += 24;
-	edSmallBtn(tx, wy + 4, 22, 20, "", sEdCompareHeld, false, EI_ORIG, "Hold: Compare Original (\\)"); tx += 25;
-	edSmallBtn(tx, wy + 4, 22, 20, "", sEdZoom <= 1.01f, false, EI_FIT, "Zoom to Fit"); tx += 24;
-	edSmallBtn(tx, wy + 4, 22, 20, "", fabsf(sEdZoom - 2.0f) < 0.05f, false, EI_ZOOM, "Zoom 200% (Middle-Click Drag to Pan)"); tx += 25;
-	edSmallBtn(tx, wy + 4, 22, 20, "", sEdParams.stampOn, false, EI_STAMP, "Toggle Fruit Slicer Corner Stamp"); tx += 24;
-	edSmallBtn(tx, wy + 4, 22, 20, "", sEdParams.showHist, false, EI_HIST, "Toggle RGB Histogram & Clipping");
-	edSmallBtn(wx + ww - 108, wy + 4, 48, 20, "Save", false, false, EI_SAVE, "Save Copy or Overwrite Original");
-	edSmallBtn(wx + ww - 56, wy + 4, 52, 20, "Export", true, false, EI_EXPORT, "Export (PNG / JPEG / WebP & 16-bit HDR)");
 
-	// Main canvas with subtle framing
+	// Utility ghost icon cluster
+	const float uY = wy + 6.5f;
+	edBtn(edUtilBtnX(L, 0), uY, L.utilW, 21.0f, "", false, sEdUndo.empty(), EI_UNDO, "Undo (Ctrl+Z)", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 1), uY, L.utilW, 21.0f, "", false, sEdRedo.empty(), EI_REDO, "Redo (Ctrl+Y)", EBS_GHOST, 4.5f);
+	gfx::rect(edUtilBtnX(L, 1) + L.utilW + 2.5f, wy + 10.0f, 1.0f, 14.0f, edBorder());
+	edBtn(edUtilBtnX(L, 2), uY, L.utilW, 21.0f, "", sEdCompareHeld, false, EI_ORIG, "Hold: Compare Original (\\)", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 3), uY, L.utilW, 21.0f, "", sEdZoom <= 1.01f, false, EI_FIT, "Zoom to Fit", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 4), uY, L.utilW, 21.0f, "", fabsf(sEdZoom - 2.0f) < 0.05f, false, EI_ZOOM, "Zoom 200% (Middle-Click Drag to Pan)", EBS_GHOST, 4.5f);
+	gfx::rect(edUtilBtnX(L, 4) + L.utilW + 2.5f, wy + 10.0f, 1.0f, 14.0f, edBorder());
+	edBtn(edUtilBtnX(L, 5), uY, L.utilW, 21.0f, "", sEdParams.stampOn, false, EI_STAMP, "Toggle Corner Watermark", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 6), uY, L.utilW, 21.0f, "", sEdParams.showHist, false, EI_HIST, "Toggle RGB Histogram", EBS_GHOST, 4.5f);
+
+	// Right action buttons: secondary Save + primary Cobalt Export
+	edBtn(L.saveX, wy + 6.0f, L.saveW, 22.0f, "Save", false, false, EI_SAVE, "Save Copy or Overwrite", EBS_SECONDARY, 5.5f);
+	edBtn(L.exportX, wy + 6.0f, L.exportW, 22.0f, "Export", true, false, EI_EXPORT, "Export PNG / JPEG / WebP / HDR", EBS_PRIMARY, 5.5f);
+
+	// Canvas workspace with soft drop-shadow framed photo
 	float cx, cy, cw, ch, sx, sy, sw, sh;
 	edCanvasRect(wx, wy, ww, wh, &cx, &cy, &cw, &ch, &sx, &sy, &sw, &sh);
-	gfx::rect(cx, cy, cw, ch, rgba(9, 8, 10, 255));
-	gfx::rect(cx, cy, cw, 1, rgba(64, 52, 44, 140));
-	gfx::rect(cx + cw - 1, cy, 1, ch, rgba(64, 52, 44, 140));
 	gfx::setClip(cx, cy, cw, ch);
 	void* showTex = sEdCompareHeld ? sEdOrigTex : sEdPreviewTex;
-	if (showTex) gfx::drawExternal(showTex, sx, sy, sw, sh);
+	if (showTex) {
+		edSoftShadow(sx, sy, sw, sh, 2.0f, 5.0f, 44.0f);
+		gfx::rect(sx - 1.0f, sy - 1.0f, sw + 2.0f, sh + 2.0f, edSurface());
+		gfx::drawExternal(showTex, sx, sy, sw, sh);
+	}
 
-	// Crop handles & rule of thirds
+	// Clean Crop overlay & circular handles
 	if (sEdTool == PT_CROP && !sEdCompareHeld) {
 		const float rx0 = sx + sEdParams.cx0 * sw, ry0 = sy + sEdParams.cy0 * sh;
 		const float rx1 = sx + sEdParams.cx1 * sw, ry1 = sy + sEdParams.cy1 * sh;
-		gfx::rect(sx, sy, sw, ry0 - sy, rgba(0, 0, 0, 145));
-		gfx::rect(sx, ry1, sw, sy + sh - ry1, rgba(0, 0, 0, 145));
-		gfx::rect(sx, ry0, rx0 - sx, ry1 - ry0, rgba(0, 0, 0, 145));
-		gfx::rect(rx1, ry0, sx + sw - rx1, ry1 - ry0, rgba(0, 0, 0, 145));
-		gfx::rect(rx0, ry0, rx1 - rx0, 1.5f, COL_ACCENT);
-		gfx::rect(rx0, ry1 - 1.5f, rx1 - rx0, 1.5f, COL_ACCENT);
-		gfx::rect(rx0, ry0, 1.5f, ry1 - ry0, COL_ACCENT);
-		gfx::rect(rx1 - 1.5f, ry0, 1.5f, ry1 - ry0, COL_ACCENT);
+		gfx::rect(sx, sy, sw, ry0 - sy, rgba(15, 23, 42, 125));
+		gfx::rect(sx, ry1, sw, sy + sh - ry1, rgba(15, 23, 42, 125));
+		gfx::rect(sx, ry0, rx0 - sx, ry1 - ry0, rgba(15, 23, 42, 125));
+		gfx::rect(rx1, ry0, sx + sw - rx1, ry1 - ry0, rgba(15, 23, 42, 125));
 		const float tw = (rx1 - rx0) / 3.0f, th = (ry1 - ry0) / 3.0f;
 		for (int i = 1; i <= 2; i++) {
-			gfx::rect(rx0 + tw * i, ry0, 1, ry1 - ry0, rgba(255, 255, 255, 95));
-			gfx::rect(rx0, ry0 + th * i, rx1 - rx0, 1, rgba(255, 255, 255, 95));
+			gfx::rect(rx0 + tw * i, ry0, 1.0f, ry1 - ry0, rgba(255, 255, 255, 110));
+			gfx::rect(rx0, ry0 + th * i, rx1 - rx0, 1.0f, rgba(255, 255, 255, 110));
 		}
-		const float hs = 7.0f;
-		gfx::rect(rx0 - hs * 0.5f, ry0 - hs * 0.5f, hs, hs, COL_ACCENT);
-		gfx::rect(rx1 - hs * 0.5f, ry0 - hs * 0.5f, hs, hs, COL_ACCENT);
-		gfx::rect(rx0 - hs * 0.5f, ry1 - hs * 0.5f, hs, hs, COL_ACCENT);
-		gfx::rect(rx1 - hs * 0.5f, ry1 - hs * 0.5f, hs, hs, COL_ACCENT);
+		gfx::rect(rx0, ry0, rx1 - rx0, 1.5f, edSurface());
+		gfx::rect(rx0, ry1 - 1.5f, rx1 - rx0, 1.5f, edSurface());
+		gfx::rect(rx0, ry0, 1.5f, ry1 - ry0, edSurface());
+		gfx::rect(rx1 - 1.5f, ry0, 1.5f, ry1 - ry0, edSurface());
+		const float hx[4] = {rx0, rx1, rx0, rx1};
+		const float hy[4] = {ry0, ry0, ry1, ry1};
+		for (int i = 0; i < 4; i++) {
+			edFillCircle(hx[i], hy[i] + 0.8f, 5.2f, rgba(15, 23, 42, 55));
+			edFillCircle(hx[i], hy[i], 4.6f, edSurface());
+			edRoundBorder(hx[i] - 4.6f, hy[i] - 4.6f, 9.2f, 9.2f, 4.6f, 1.5f, edAccent());
+		}
 	}
 	gfx::clearClip();
 
-	// Canvas bottom-left zoom pill & pan hint
-	{
-		const float zx = cx + 8, zy = cy + ch - 24;
-		gfx::rect(zx, zy, 88, 18, rgba(20, 16, 15, 215));
-		edSmallBtn(zx + 2, zy + 2, 18, 14, "-", false, false, -1, "Zoom Out (-)");
-		char zLbl[16];
-		snprintf(zLbl, sizeof zLbl, "%d%%", (int)std::lround(sEdZoom * 100.0f));
-		gfx::text(zLbl, zx + 44, zy + 4, 0.24f, COL_CREAM, ALIGN_CENTER);
-		edSmallBtn(zx + 68, zy + 2, 18, 14, "+", false, false, -1, "Zoom In (+)");
-		if (sEdZoom > 1.05f) {
-			gfx::text("Middle-click drag to pan", zx + 96, zy + 4.5f, 0.22f, withAlpha(COL_DIM, 0.85f), ALIGN_LEFT);
-		}
+	// Floating bottom-left zoom pill
+	edSoftShadow(L.zoomX, L.zoomY, L.zoomW, L.zoomH, 10.0f, 3.0f, 28.0f);
+	edRoundRect(L.zoomX, L.zoomY, L.zoomW, L.zoomH, 10.0f, edSurface());
+	edRoundBorder(L.zoomX, L.zoomY, L.zoomW, L.zoomH, 10.0f, 1.0f, edBorder());
+	edBtn(L.zoomX + 3.0f, L.zoomY + 2.0f, 18.0f, 16.0f, "-", false, false, -1, "Zoom Out (-)", EBS_GHOST, 8.0f);
+	char zLbl[16];
+	snprintf(zLbl, sizeof zLbl, "%d%%", (int)std::lround(sEdZoom * 100.0f));
+	gfx::textPlain(zLbl, L.zoomX + L.zoomW * 0.5f, edTextMidY(L.zoomY, L.zoomH, 0.23f), 0.23f, edInk(), ALIGN_CENTER);
+	edBtn(L.zoomX + L.zoomW - 21.0f, L.zoomY + 2.0f, 18.0f, 16.0f, "+", false, false, -1, "Zoom In (+)", EBS_GHOST, 8.0f);
+	if (sEdZoom > 1.05f) {
+		const float phx = L.zoomX + L.zoomW + 8.0f;
+		const char* hint = "Middle-click drag to pan";
+		const float phw = gfx::textWidth(hint, 0.21f) + 14.0f;
+		edRoundRect(phx, L.zoomY + 1.0f, phw, L.zoomH - 2.0f, 9.0f, rgba(255, 255, 255, 220));
+		edRoundBorder(phx, L.zoomY + 1.0f, phw, L.zoomH - 2.0f, 9.0f, 1.0f, edCardBorder());
+		gfx::textPlain(hint, phx + phw * 0.5f, edTextMidY(L.zoomY + 1.0f, L.zoomH - 2.0f, 0.21f), 0.21f, edMuted(), ALIGN_CENTER);
 	}
 
-	// Optional Live Histogram & Clipping overlay
+	// Optional frosted white RGB Histogram card
 	if (sEdParams.showHist) {
-		const float hx = cx + cw - 112, hy = cy + ch - 48, hw = 104, hh = 40;
-		gfx::rect(hx, hy, hw, hh, rgba(12, 10, 12, 210));
-		gfx::rect(hx, hy, hw, 1, withAlpha(COL_ACCENT, 0.45f));
+		const float hx = cx + cw - 118.0f, hy = cy + ch - 56.0f, hw = 106.0f, hh = 46.0f;
+		edSoftShadow(hx, hy, hw, hh, 6.0f, 3.0f, 26.0f);
+		edRoundRect(hx, hy, hw, hh, 6.0f, rgba(255, 255, 255, 242));
+		edRoundBorder(hx, hy, hw, hh, 6.0f, 1.0f, edBorder());
 		int maxBin = 1;
 		for (int c = 0; c < 3; c++)
 			for (int i = 0; i < 64; i++)
 				if (sEdHist[c][i] > maxBin) maxBin = sEdHist[c][i];
-		const u32 cols[3] = {rgba(255, 80, 80, 160), rgba(80, 255, 110, 160), rgba(80, 150, 255, 160)};
+		const u32 cols[3] = {rgba(220, 68, 68, 125), rgba(34, 175, 90, 125), rgba(59, 130, 246, 125)};
 		for (int i = 0; i < 64; i++) {
 			for (int c = 0; c < 3; c++) {
-				const float bh = ((float)sEdHist[c][i] / (float)maxBin) * (hh - 10);
-				gfx::rect(hx + 4 + i * 1.5f, hy + hh - 2 - bh, 1.5f, bh, cols[c]);
+				const float bh = ((float)sEdHist[c][i] / (float)maxBin) * (hh - 12.0f);
+				gfx::rect(hx + 5.0f + i * 1.5f, hy + hh - 4.0f - bh, 1.5f, bh, cols[c]);
 			}
 		}
-		if (sEdClipLow > 20) gfx::rect(hx + 2, hy + 2, 6, 6, rgba(70, 140, 255, 230));
-		if (sEdClipHigh > 20) gfx::rect(hx + hw - 8, hy + 2, 6, 6, rgba(255, 70, 70, 230));
+		if (sEdClipLow > 20) edFillCircle(hx + 6.0f, hy + 6.0f, 2.5f, rgba(37, 99, 235, 230));
+		if (sEdClipHigh > 20) edFillCircle(hx + hw - 6.0f, hy + 6.0f, 2.5f, rgba(220, 38, 38, 230));
 	}
 
-	// Right inspector sidebar (studio themed)
-	const float rx = wx + ww * 0.67f, ry = wy + 31, rw = ww * 0.33f - 4, rh = wh - 35;
-	gfx::rect(rx, ry, rw, rh, rgba(24, 19, 17, 252));
-	gfx::rect(rx, ry, 1.5f, rh, withAlpha(COL_ACCENT, 0.35f));
+	// Clean white right inspector sidebar with hairline border
+	gfx::rect(L.sideX, L.sideY, L.sideW, L.sideH, edSurface());
+	gfx::rect(L.sideX, L.sideY, 1.0f, L.sideH, edBorder());
+
+	const float x0 = L.innerX, iw = L.innerW;
 	if (sEdTool == PT_CROP) {
-		gfx::text("CROP & TRANSFORM", rx + rw * 0.5f, ry + 8, 0.30f, COL_ACCENT, ALIGN_CENTER);
+		gfx::textPlain("Crop & Transform", x0, L.sideY + 12.0f, 0.30f, edInk(), ALIGN_LEFT);
+
+		// Card 1: Aspect Ratio
+		const float c1y = L.sideY + 32.0f, c1h = 74.0f;
+		edRoundRect(x0, c1y, iw, c1h, 7.0f, edCardBg());
+		edRoundBorder(x0, c1y, iw, c1h, 7.0f, 1.0f, edCardBorder());
+		gfx::textPlain("ASPECT RATIO", x0 + 9.0f, c1y + 7.0f, 0.21f, edMuted(), ALIGN_LEFT);
 		static const char* const kAsp[5] = {"Free", "16:9", "4:3", "1:1", "9:16"};
-		float bx = rx + 8, by = ry + 28, bw = (rw - 24) / 3.0f;
+		const float bw = (iw - 28.0f) / 3.0f;
 		for (int i = 0; i < 5; i++) {
-			edSmallBtn(bx + (i % 3) * (bw + 4), by + (i / 3) * 24, bw, 20, kAsp[i], sEdAspect == i);
+			edBtn(x0 + 9.0f + (i % 3) * (bw + 5.0f), c1y + 21.0f + (i / 3) * 26.0f, bw, 21.0f,
+			      kAsp[i], sEdAspect == i, false, -1, nullptr, EBS_SECONDARY, 5.0f);
 		}
-		const float ty2 = by + 58;
-		edSmallBtn(rx + 8, ty2, (rw - 20) * 0.5f, 22, "Rotate 90", false, false, -1, "Rotate clockwise 90 degrees");
-		edSmallBtn(rx + 12 + (rw - 20) * 0.5f, ty2, (rw - 20) * 0.5f, 22, "Flip H", sEdParams.flipH, false, -1, "Mirror horizontally");
-		edSmallBtn(rx + 8, ty2 + 26, (rw - 20) * 0.5f, 22, "Flip V", sEdParams.flipV, false, -1, "Mirror vertically");
-		edSmallBtn(rx + 12 + (rw - 20) * 0.5f, ty2 + 26, (rw - 20) * 0.5f, 22, "Reset Crop", false, false, -1, "Restore full image frame");
-		gfx::text("Drag handles to crop", rx + rw * 0.5f, ry + rh - 20, 0.24f, COL_DIM, ALIGN_CENTER);
+
+		// Card 2: Transform
+		const float c2y = c1y + c1h + 10.0f, c2h = 76.0f;
+		edRoundRect(x0, c2y, iw, c2h, 7.0f, edCardBg());
+		edRoundBorder(x0, c2y, iw, c2h, 7.0f, 1.0f, edCardBorder());
+		gfx::textPlain("TRANSFORM", x0 + 9.0f, c2y + 7.0f, 0.21f, edMuted(), ALIGN_LEFT);
+		const float hw = (iw - 23.0f) * 0.5f;
+		edBtn(x0 + 9.0f, c2y + 21.0f, hw, 22.0f, "Rotate 90", false, false, -1, "Rotate clockwise 90 degrees", EBS_SECONDARY, 5.0f);
+		edBtn(x0 + 14.0f + hw, c2y + 21.0f, hw, 22.0f, "Flip H", sEdParams.flipH, false, -1, "Mirror horizontally", EBS_SECONDARY, 5.0f);
+		edBtn(x0 + 9.0f, c2y + 47.0f, hw, 22.0f, "Flip V", sEdParams.flipV, false, -1, "Mirror vertically", EBS_SECONDARY, 5.0f);
+		edBtn(x0 + 14.0f + hw, c2y + 47.0f, hw, 22.0f, "Reset", false, false, -1, "Restore full image frame", EBS_SECONDARY, 5.0f);
+
+		edFitPlain("Drag the corner handles to crop.", x0 + iw * 0.5f, L.sideY + L.sideH - 19.0f, 0.21f, iw, edMuted(), ALIGN_CENTER);
 	} else if (sEdTool == PT_MARKUP) {
-		gfx::text("MARKUP LAYER", rx + rw * 0.5f, ry + 8, 0.30f, COL_ACCENT, ALIGN_CENTER);
+		gfx::textPlain("Markup", x0, L.sideY + 12.0f, 0.30f, edInk(), ALIGN_LEFT);
+
+		// Card 1: Tools
+		const float c1y = L.sideY + 32.0f, c1h = 100.0f;
+		edRoundRect(x0, c1y, iw, c1h, 7.0f, edCardBg());
+		edRoundBorder(x0, c1y, iw, c1h, 7.0f, 1.0f, edCardBorder());
+		gfx::textPlain("TOOLS", x0 + 9.0f, c1y + 7.0f, 0.21f, edMuted(), ALIGN_LEFT);
 		static const char* const kMk[6] = {"Pencil", "Highlight", "Eraser", "Line", "Arrow", "Box"};
 		static const int kMkIc[6] = {EI_MARKUP, EI_HIGHLIGHT, EI_ERASER, EI_LINE, EI_ARROW, EI_BOX};
 		static const char* const kMkTip[6] = {
-			"Freehand opaque pencil (Shift = line)",
-			"Translucent marker (keeps text readable!)",
-			"Erase markup only (image stays safe)",
+			"Freehand pencil (Shift = line)",
+			"Translucent highlighter marker",
+			"Erase markup strokes only",
 			"Draw straight line",
 			"Draw callout arrow",
 			"Draw rectangle callout"
 		};
-		const float bw = (rw - 20) * 0.5f;
+		const float bw = (iw - 23.0f) * 0.5f;
 		for (int i = 0; i < 6; i++) {
-			edSmallBtn(rx + 8 + (i & 1) * (bw + 4), ry + 28 + (i >> 1) * 24, bw, 20, kMk[i], sEdMarkupKind == i, false, kMkIc[i], kMkTip[i]);
+			edBtn(x0 + 9.0f + (i & 1) * (bw + 5.0f), c1y + 21.0f + (i >> 1) * 25.0f, bw, 21.0f,
+			      kMk[i], sEdMarkupKind == i, false, kMkIc[i], kMkTip[i], EBS_SECONDARY, 5.0f);
 		}
+
+		// Card 2: Color & Brush Size
+		const float c2y = c1y + c1h + 10.0f, c2h = 84.0f;
+		edRoundRect(x0, c2y, iw, c2h, 7.0f, edCardBg());
+		edRoundBorder(x0, c2y, iw, c2h, 7.0f, 1.0f, edCardBorder());
 		char colLbl[32];
-		snprintf(colLbl, sizeof colLbl, "Color: %s", kMarkupColorsName[sEdColorIdx & 3]);
-		gfx::text(colLbl, rx + 8, ry + 106, 0.26f, COL_CREAM, ALIGN_LEFT);
+		snprintf(colLbl, sizeof colLbl, "INK  %s", kMarkupColorsName[sEdColorIdx & 3]);
+		gfx::textPlain(colLbl, x0 + 9.0f, c2y + 7.0f, 0.21f, edMuted(), ALIGN_LEFT);
 		for (int i = 0; i < 4; i++) {
-			const float sx0 = rx + 8 + i * 28, sy0 = ry + 122;
-			gfx::rect(sx0 - 2, sy0 - 2, 24, 22, sEdColorIdx == i ? COL_ACCENT : rgba(60, 50, 44, 180));
-			gfx::rect(sx0, sy0, 20, 18, kMarkupColors[i]);
+			const float scx = x0 + 19.0f + i * 26.0f, scy = c2y + 30.0f;
+			if (sEdColorIdx == i) edRoundBorder(scx - 10.5f, scy - 10.5f, 21.0f, 21.0f, 10.5f, 1.6f, edAccent());
+			edFillCircle(scx, scy, 8.2f, edSurface());
+			edFillCircle(scx, scy, 7.0f, kMarkupColors[i]);
+			if (i == 3) edRoundBorder(scx - 7.0f, scy - 7.0f, 14.0f, 14.0f, 7.0f, 0.8f, rgba(0, 0, 0, 45));
 		}
-		char szL[32];
-		snprintf(szL, sizeof szL, "Brush Size: %d", (int)sEdBrushSize);
-		gfx::text(szL, rx + 8, ry + 150, 0.26f, COL_CREAM, ALIGN_LEFT);
-		gfx::rect(rx + 8, ry + 166, rw - 16, 7, rgba(12, 10, 12, 255));
-		const float f = clampf((sEdBrushSize - 2.0f) / 28.0f, 0.0f, 1.0f);
-		gfx::rect(rx + 8, ry + 166, (rw - 16) * f, 7, COL_ACCENT);
-		edSmallBtn(rx + 8, ry + rh - 28, rw - 16, 22, "Clear Markup", false, sEdStrokes.empty(), EI_ERASER, "Remove all markup strokes");
+		gfx::textPlain("BRUSH SIZE", x0 + 9.0f, c2y + 49.0f, 0.21f, edMuted(), ALIGN_LEFT);
+		char szVal[16];
+		snprintf(szVal, sizeof szVal, "%d px", (int)sEdBrushSize);
+		gfx::textPlain(szVal, x0 + iw - 9.0f, c2y + 49.0f, 0.22f, edAccent(), ALIGN_RIGHT);
+		edSliderTrack(x0 + 9.0f, c2y + 66.0f, iw - 18.0f, 4.0f, clampf((sEdBrushSize - 2.0f) / 28.0f, 0.0f, 1.0f), false);
+
+		edBtn(x0, L.sideY + L.sideH - 32.0f, iw, 22.0f, "Clear Markup", false, sEdStrokes.empty(), EI_ERASER, "Remove all markup strokes", EBS_SECONDARY, 5.5f);
 	} else if (sEdTool == PT_FILTERS) {
-		gfx::text("FILTERS", rx + rw * 0.5f, ry + 8, 0.30f, COL_ACCENT, ALIGN_CENTER);
-		const float bw = (rw - 20) * 0.5f;
+		gfx::textPlain("Filters", x0, L.sideY + 12.0f, 0.30f, edInk(), ALIGN_LEFT);
+		const float c1y = L.sideY + 32.0f, c1h = 172.0f;
+		edRoundRect(x0, c1y, iw, c1h, 7.0f, edCardBg());
+		edRoundBorder(x0, c1y, iw, c1h, 7.0f, 1.0f, edCardBorder());
+		gfx::textPlain("PRESETS", x0 + 9.0f, c1y + 7.0f, 0.21f, edMuted(), ALIGN_LEFT);
+		const float bw = (iw - 23.0f) * 0.5f;
 		for (int i = 0; i < 11; i++) {
-			edSmallBtn(rx + 8 + (i & 1) * (bw + 4), ry + 28 + (i >> 1) * 24, bw, 20, kFilterNames[i], sEdParams.filterId == i);
+			edBtn(x0 + 9.0f + (i & 1) * (bw + 5.0f), c1y + 21.0f + (i >> 1) * 24.5f, bw, 20.5f,
+			      kFilterNames[i], sEdParams.filterId == i, false, -1, nullptr, EBS_SECONDARY, 5.0f);
 		}
 	} else {
-		gfx::text("COLOR CORRECTION", rx + rw * 0.5f, ry + 8, 0.30f, COL_ACCENT, ALIGN_CENTER);
-		const float listTop = ry + 26, listH = rh - 58;
-		gfx::setClip(rx, listTop, rw, listH);
+		gfx::textPlain("Color Adjustments", x0, L.sideY + 12.0f, 0.30f, edInk(), ALIGN_LEFT);
+		const float listTop = L.sideY + 32.0f, listH = L.sideH - 72.0f;
+		edRoundRect(x0, listTop, iw, listH, 7.0f, edCardBg());
+		edRoundBorder(x0, listTop, iw, listH, 7.0f, 1.0f, edCardBorder());
+		gfx::setClip(x0 + 1.0f, listTop + 2.0f, iw - 2.0f, listH - 4.0f);
 		for (int i = 0; i < 12; i++) {
-			const float sy0 = listTop + 4 + i * 24 - sEdColorScroll;
-			if (sy0 + 22 < listTop || sy0 > listTop + listH) continue;
-			gfx::text(kSliderNames[i], rx + 8, sy0, 0.25f, COL_CREAM, ALIGN_LEFT);
+			const float sy0 = listTop + 8.0f + i * 28.0f - sEdColorScroll;
+			if (sy0 + 26.0f < listTop || sy0 > listTop + listH) continue;
+			const int vInt = (int)std::lround(sEdParams.sliders[i]);
+			gfx::textPlain(kSliderNames[i], x0 + 9.0f, sy0, 0.23f, edInk(), ALIGN_LEFT);
 			char val[16];
-			snprintf(val, sizeof val, "%+d", (int)std::lround(sEdParams.sliders[i]));
-			gfx::text(val, rx + rw - 8, sy0, 0.24f, COL_ACCENT, ALIGN_RIGHT);
-			const float bx = rx + 8, by = sy0 + 11, bw = rw - 16;
-			gfx::rect(bx, by, bw, 6, rgba(12, 10, 12, 255));
+			if (vInt == 0) snprintf(val, sizeof val, "0");
+			else snprintf(val, sizeof val, "%+d", vInt);
+			gfx::textPlain(val, x0 + iw - 9.0f, sy0, 0.23f, vInt == 0 ? edMuted() : edAccent(), ALIGN_RIGHT);
 			const float t = clampf((sEdParams.sliders[i] + 100.0f) / 200.0f, 0.0f, 1.0f);
-			gfx::rect(bx + bw * 0.5f - 0.5f, by - 1, 1, 8, rgba(255, 255, 255, 110));
-			gfx::rect(bx + bw * t - 3, by - 2, 6, 10, COL_ACCENT);
+			edSliderTrack(x0 + 9.0f, sy0 + 13.0f, iw - 18.0f, 4.0f, t, true);
 		}
 		gfx::clearClip();
-		edSmallBtn(rx + 8, ry + rh - 26, rw - 16, 20, "Reset All", false, false, -1, "Double-click any slider to reset just it");
+		const float contentH = 12.0f * 28.0f + 12.0f;
+		if (contentH > listH) {
+			const float maxScroll = contentH - listH;
+			const float trackH = listH - 12.0f;
+			const float thumbH = fmaxf(20.0f, trackH * (listH / contentH));
+			const float thumbY = listTop + 6.0f + (trackH - thumbH) * clampf(sEdColorScroll / fmaxf(1.0f, maxScroll), 0.0f, 1.0f);
+			edRoundRect(x0 + iw - 4.5f, thumbY, 2.5f, thumbH, 1.25f, rgba(148, 163, 184, 165));
+		}
+		edBtn(x0, L.sideY + L.sideH - 32.0f, iw, 22.0f, "Reset All", false, false, -1, "Double-click any slider to reset it", EBS_SECONDARY, 5.5f);
 	}
 
-	// Save modal
+	// Clean White Rounded Save Modal
 	if (sEdSaveModal) {
-		gfx::rect(wx, wy, ww, wh, rgba(0, 0, 0, 170));
-		const float pw = 246, ph = 102, px = wx + (ww - pw) * 0.5f, py = wy + (wh - ph) * 0.5f;
-		gfx::sign(sprites_plank_idx, px, py, pw, ph, COL_PLANK);
-		gfx::text("Save Edited Screenshot", px + pw * 0.5f, py + 12, 0.36f, COL_ACCENT, ALIGN_CENTER);
-		edSmallBtn(px + 14, py + 40, pw - 28, 22, "Save as Copy (Safe)", true, false, EI_SAVE);
-		edSmallBtn(px + 14, py + 66, (pw - 32) * 0.5f, 22, "Overwrite Original", false);
-		edSmallBtn(px + 18 + (pw - 32) * 0.5f, py + 66, (pw - 32) * 0.5f, 22, "Cancel", false);
+		gfx::rect(wx, wy, ww, wh, rgba(15, 23, 42, 115));
+		edSoftShadow(L.saveMx, L.saveMy, L.saveMw, L.saveMh, 9.5f, 8.0f, 52.0f);
+		edRoundRect(L.saveMx, L.saveMy, L.saveMw, L.saveMh, 9.5f, edSurface());
+		edRoundBorder(L.saveMx, L.saveMy, L.saveMw, L.saveMh, 9.5f, 1.0f, edBorder());
+		gfx::textPlain("Save Screenshot", L.saveMx + 16.0f, L.saveMy + 12.0f, 0.31f, edInk(), ALIGN_LEFT);
+		gfx::rect(L.saveMx, L.saveMy + 34.0f, L.saveMw, 1.0f, edDividerSoft());
+		edBtn(L.saveMx + 16.0f, L.saveMy + 46.0f, L.saveMw - 32.0f, 26.0f, "Save as Copy", true, false, EI_SAVE, nullptr, EBS_PRIMARY, 6.0f);
+		const float bw = (L.saveMw - 40.0f) * 0.5f;
+		edBtn(L.saveMx + 16.0f, L.saveMy + 80.0f, bw, 25.0f, "Overwrite", false, false, -1, nullptr, EBS_SECONDARY, 6.0f);
+		edBtn(L.saveMx + 24.0f + bw, L.saveMy + 80.0f, bw, 25.0f, "Cancel", false, false, -1, nullptr, EBS_SECONDARY, 6.0f);
 	}
 
-	// Studio Export modal (Format cards + HDR switch + Resolution chips + Compression & Est Size)
+	// Clean White Rounded Export Modal
 	if (sEdExportModal) {
 		if (sEdExpEstDirty) {
 			int ow = 0, oh = 0;
@@ -1051,73 +1397,89 @@ static void drawPhotoEditorOverlay() {
 			if (ow > sEdSrcProxy.w) sEdExpEstBytes = (size_t)std::llround((double)sEdExpEstBytes * ratio);
 			sEdExpEstDirty = false;
 		}
-		gfx::rect(wx, wy, ww, wh, rgba(0, 0, 0, 180));
-		const float pw = 320, ph = 216, px = wx + (ww - pw) * 0.5f, py = wy + (wh - ph) * 0.5f;
-		gfx::sign(sprites_plank_idx, px, py, pw, ph, COL_PLANK);
-		gfx::text("EXPORT SCREENSHOT", px + pw * 0.5f, py + 10, 0.36f, COL_ACCENT, ALIGN_CENTER);
-		// 3 Format Cards
+		gfx::rect(wx, wy, ww, wh, rgba(15, 23, 42, 120));
+		const float px = L.expMx, py = L.expMy, pw = L.expMw, ph = L.expMh;
+		edSoftShadow(px, py, pw, ph, 10.0f, 9.0f, 56.0f);
+		edRoundRect(px, py, pw, ph, 10.0f, edSurface());
+		edRoundBorder(px, py, pw, ph, 10.0f, 1.0f, edBorder());
+		gfx::textPlain("Export Screenshot", px + 16.0f, py + 11.0f, 0.31f, edInk(), ALIGN_LEFT);
+		gfx::rect(px, py + 33.0f, pw, 1.0f, edDividerSoft());
+
+		// Format cards
 		static const char* const kFmtL[3] = {"PNG", "JPEG", "WEBP"};
 		static const char* const kFmtS[3] = {"Lossless / HDR", "Compact 8-bit", "Modern 8-bit"};
-		const float fw = (pw - 36) / 3.0f;
+		const float fw = (pw - 44.0f) / 3.0f;
 		for (int i = 0; i < 3; i++) {
 			const bool dis = sEdHdr16 && i != photo_io::FMT_PNG;
 			const bool act = photo_io::effectiveFormat((photo_io::ExportFormat)sEdExpFmt, sEdHdr16) == i;
-			const float fx = px + 14 + i * (fw + 4), fy = py + 32;
-			gfx::rect(fx, fy, fw, 36, dis ? rgba(30, 26, 24, 185) : (act ? rgba(190, 134, 34, 245) : rgba(42, 32, 26, 235)));
-			const u32 bd = dis ? rgba(60, 52, 48, 150) : (act ? COL_ACCENT : rgba(96, 74, 56, 200));
-			gfx::rect(fx, fy, fw, 1.5f, bd); gfx::rect(fx, fy + 34.5f, fw, 1.5f, bd);
-			gfx::rect(fx, fy, 1.5f, 36, bd); gfx::rect(fx + fw - 1.5f, fy, 1.5f, 36, bd);
-			gfx::text(kFmtL[i], fx + fw * 0.5f, fy + 6, 0.31f, dis ? rgba(125, 115, 108, 170) : WHITE, ALIGN_CENTER);
-			fitText(dis ? "8-bit only" : kFmtS[i], fx + fw * 0.5f, fy + 21, 0.20f, fw - 6, dis ? rgba(145, 110, 95, 180) : COL_CREAM, ALIGN_CENTER);
+			const float fx = px + 16.0f + i * (fw + 6.0f), fy = py + 43.0f;
+			edRoundRect(fx, fy, fw, 38.0f, 6.5f, dis ? edCardBg() : (act ? edAccentSoft() : edSurface()));
+			edRoundBorder(fx, fy, fw, 38.0f, 6.5f, act ? 1.4f : 1.0f, dis ? edCardBorder() : (act ? edAccent() : edBorder()));
+			gfx::textPlain(kFmtL[i], fx + fw * 0.5f, fy + 6.5f, 0.28f, dis ? edDisabledInk() : (act ? edAccent() : edInk()), ALIGN_CENTER);
+			edFitPlain(dis ? "8-bit only" : kFmtS[i], fx + fw * 0.5f, fy + 22.0f, 0.20f, fw - 8.0f, dis ? edDisabledInk() : edMuted(), ALIGN_CENTER);
 		}
-		// HDR 16-bit pill toggle
-		edSmallBtn(px + 14, py + 74, pw - 28, 22, sEdHdr16 ? "HDR (16-bit): ON  -  Locks 16-bit PNG (cICP)" : "HDR (16-bit): OFF  -  Standard 8-bit SDR", sEdHdr16);
-		// Resolution clickable chip row
+
+		// HDR 16-bit row with real capsule toggle switch
+		const float hRy = py + 89.0f;
+		edRoundRect(px + 16.0f, hRy, pw - 32.0f, 28.0f, 6.5f, edCardBg());
+		edRoundBorder(px + 16.0f, hRy, pw - 32.0f, 28.0f, 6.5f, 1.0f, edCardBorder());
+		gfx::textPlain("HDR (16-bit PNG)", px + 26.0f, hRy + 4.5f, 0.23f, edInk(), ALIGN_LEFT);
+		gfx::textPlain(sEdHdr16 ? "Rec.2020 PQ metadata enabled" : "Standard 8-bit SDR output", px + 26.0f, hRy + 16.0f, 0.19f, edMuted(), ALIGN_LEFT);
+		const float swX = px + pw - 52.0f, swY = hRy + 7.0f, swW = 28.0f, swH = 14.0f;
+		edRoundRect(swX, swY, swW, swH, 7.0f, sEdHdr16 ? edAccent() : edBorderStrong());
+		const float kcx = sEdHdr16 ? (swX + swW - 7.0f) : (swX + 7.0f);
+		edFillCircle(kcx, swY + 7.5f, 5.4f, rgba(15, 23, 42, 35));
+		edFillCircle(kcx, swY + 7.0f, 5.3f, edSurface());
+
+		// Resolution chip row
 		static const char* const kResL[6] = {"Orig", "4K", "1440p", "1080p", "720p", "50%"};
 		int ow = 0, oh = 0;
 		edTargetExportSize(&ow, &oh);
-		char rHdr[48];
-		snprintf(rHdr, sizeof rHdr, "RESOLUTION  (%dx%d)", ow, oh);
-		gfx::text(rHdr, px + 14, py + 102, 0.23f, COL_CREAM, ALIGN_LEFT);
-		const float cwChip = (pw - 38) / 6.0f;
+		char rDim[32];
+		snprintf(rDim, sizeof rDim, "%dx%d", ow, oh);
+		gfx::textPlain("RESOLUTION", px + 16.0f, py + 126.0f, 0.20f, edMuted(), ALIGN_LEFT);
+		gfx::textPlain(rDim, px + pw - 16.0f, py + 126.0f, 0.21f, edMuted(), ALIGN_RIGHT);
+		const float cwChip = (pw - 52.0f) / 6.0f;
 		for (int i = 0; i < 6; i++) {
-			edSmallBtn(px + 14 + i * (cwChip + 2), py + 114, cwChip, 19, kResL[i], sEdExpRes == i);
+			edBtn(px + 16.0f + i * (cwChip + 4.0f), py + 139.0f, cwChip, 20.0f, kResL[i], sEdExpRes == i, false, -1, nullptr, EBS_SECONDARY, 4.5f);
 		}
-		// Compression slider + prominent Estimated Size badge
-		char szStr[32], cLbl[32];
+
+		// Compression slider & EST size pill
+		char szStr[32], cLbl[32], estLbl[40];
 		galFormatSize((unsigned long long)sEdExpEstBytes, szStr, sizeof szStr);
-		snprintf(cLbl, sizeof cLbl, "COMPRESSION: %d%%", sEdExpComp);
-		gfx::text(cLbl, px + 14, py + 140, 0.24f, COL_CREAM, ALIGN_LEFT);
-		char estLbl[40];
-		snprintf(estLbl, sizeof estLbl, "EST ~%s", szStr);
-		gfx::rect(px + pw - 96, py + 138, 82, 15, rgba(16, 12, 10, 225));
-		gfx::text(estLbl, px + pw - 55, py + 140.5f, 0.24f, COL_ACCENT, ALIGN_CENTER);
-		gfx::rect(px + 14, py + 157, pw - 28, 8, rgba(14, 10, 10, 255));
-		gfx::rect(px + 14, py + 157, (pw - 28) * (sEdExpComp / 100.0f), 8, COL_ACCENT);
-		gfx::text("Low", px + 14, py + 167, 0.19f, COL_DIM, ALIGN_LEFT);
-		gfx::text("Balanced", px + pw * 0.5f, py + 167, 0.19f, COL_DIM, ALIGN_CENTER);
-		gfx::text("Max", px + pw - 14, py + 167, 0.19f, COL_DIM, ALIGN_RIGHT);
-		// Footer buttons
-		edSmallBtn(px + 14, py + 183, (pw - 32) * 0.55f, 23, "Export...", true, sEdAwaitingDialog, EI_EXPORT);
-		edSmallBtn(px + 18 + (pw - 32) * 0.55f, py + 183, (pw - 32) * 0.45f, 23, "Cancel", false);
+		snprintf(cLbl, sizeof cLbl, "COMPRESSION  %d%%", sEdExpComp);
+		snprintf(estLbl, sizeof estLbl, "EST %s", szStr);
+		gfx::textPlain(cLbl, px + 16.0f, py + 169.0f, 0.20f, edMuted(), ALIGN_LEFT);
+		const float epw = gfx::textWidth(estLbl, 0.21f) + 12.0f;
+		edRoundRect(px + pw - 16.0f - epw, py + 166.0f, epw, 15.0f, 7.5f, edAccentSoft());
+		gfx::textPlain(estLbl, px + pw - 16.0f - epw * 0.5f, edTextMidY(py + 166.0f, 15.0f, 0.21f), 0.21f, edAccent(), ALIGN_CENTER);
+		edSliderTrack(px + 16.0f, py + 186.0f, pw - 32.0f, 4.0f, sEdExpComp / 100.0f, false);
+		gfx::textPlain("Low", px + 16.0f, py + 194.0f, 0.18f, edMuted(), ALIGN_LEFT);
+		gfx::textPlain("Balanced", px + pw * 0.5f, py + 194.0f, 0.18f, edMuted(), ALIGN_CENTER);
+		gfx::textPlain("Max", px + pw - 16.0f, py + 194.0f, 0.18f, edMuted(), ALIGN_RIGHT);
+
+		// Footer divider & buttons
+		gfx::rect(px, py + ph - 40.0f, pw, 1.0f, edDividerSoft());
+		edBtn(px + pw - 178.0f, py + ph - 32.0f, 68.0f, 24.0f, "Cancel", false, false, -1, nullptr, EBS_SECONDARY, 5.5f);
+		edBtn(px + pw - 102.0f, py + ph - 32.0f, 86.0f, 24.0f, "Export...", true, sEdAwaitingDialog, EI_EXPORT, nullptr, EBS_PRIMARY, 5.5f);
 	}
 
-	// Hover tooltip pill
+	// Crisp dark-slate floating tooltip pill
 	if (sEdTooltip && !sEdSaveModal && !sEdExportModal) {
-		const float tw = gfx::textWidth(sEdTooltip, 0.24f) + 12.0f;
-		const float tx0 = clampf(sEdTipX - tw * 0.5f, wx + 4, wx + ww - tw - 4);
-		const float ty0 = clampf(sEdTipY, wy + 2, wy + wh - 20);
-		gfx::rect(tx0, ty0, tw, 15, rgba(14, 11, 10, 244));
-		gfx::rect(tx0, ty0, tw, 1, withAlpha(COL_ACCENT, 0.7f));
-		gfx::rect(tx0, ty0 + 14, tw, 1, withAlpha(COL_ACCENT, 0.7f));
-		gfx::text(sEdTooltip, tx0 + tw * 0.5f, ty0 + 3, 0.24f, COL_ACCENT, ALIGN_CENTER);
+		const float tw = gfx::textWidth(sEdTooltip, 0.22f) + 14.0f;
+		const float tx0 = clampf(sEdTipX - tw * 0.5f, wx + 6.0f, wx + ww - tw - 6.0f);
+		const float ty0 = clampf(sEdTipY, wy + 4.0f, wy + wh - 22.0f);
+		edSoftShadow(tx0, ty0, tw, 16.0f, 5.0f, 2.5f, 36.0f);
+		edRoundRect(tx0, ty0, tw, 16.0f, 5.0f, rgba(30, 41, 59, 248));
+		gfx::textPlain(sEdTooltip, tx0 + tw * 0.5f, edTextMidY(ty0, 16.0f, 0.22f), 0.22f, WHITE, ALIGN_CENTER);
 	}
 
 	if (sEdToastT > 0.0f && sEdToast[0]) {
-		const float tw = gfx::textWidth(sEdToast, 0.30f) + 16.0f;
-		const float tx0 = wx + (ww - tw) * 0.5f, ty0 = wy + wh - 28;
-		gfx::rect(tx0, ty0, tw, 18, rgba(20, 14, 10, 230));
-		gfx::text(sEdToast, wx + ww * 0.5f, ty0 + 4, 0.30f, COL_ACCENT, ALIGN_CENTER);
+		const float tw = gfx::textWidth(sEdToast, 0.26f) + 20.0f;
+		const float tx0 = wx + (ww - tw) * 0.5f, ty0 = wy + wh - 30.0f;
+		edSoftShadow(tx0, ty0, tw, 20.0f, 10.0f, 3.0f, 40.0f);
+		edRoundRect(tx0, ty0, tw, 20.0f, 10.0f, rgba(30, 41, 59, 248));
+		gfx::textPlain(sEdToast, wx + ww * 0.5f, edTextMidY(ty0, 20.0f, 0.26f), 0.26f, WHITE, ALIGN_CENTER);
 	}
 }
 
@@ -1172,6 +1534,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 
 	float wx, wy, ww, wh;
 	gfx::windowArea(&wx, &wy, &ww, &wh);
+	const EdLayout L = edComputeLayout(wx, wy, ww, wh);
 
 	if (in.editorCmd & 1) edDoUndo();
 	if (in.editorCmd & 2) edDoRedo();
@@ -1182,23 +1545,24 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 	if (sEdSaveModal) {
 		if ((in.down & KEY_B) || (in.editorCmd & 32)) { sEdSaveModal = false; return; }
 		if (tap) {
-			const float pw = 246, ph = 102, px = wx + (ww - pw) * 0.5f, py = wy + (wh - ph) * 0.5f;
-			if (in.tx >= px + 14 && in.tx <= px + pw - 14 && in.ty >= py + 40 && in.ty <= py + 62) edSaveCopyOrOverwrite(false);
-			else if (in.ty >= py + 66 && in.ty <= py + 88) {
-				if (in.tx >= px + 14 && in.tx <= px + 14 + (pw - 32) * 0.5f) edSaveCopyOrOverwrite(true);
-				else if (in.tx >= px + 18 + (pw - 32) * 0.5f && in.tx <= px + pw - 14) sEdSaveModal = false;
+			const float bw = (L.saveMw - 40.0f) * 0.5f;
+			if (in.tx >= L.saveMx + 16.0f && in.tx <= L.saveMx + L.saveMw - 16.0f && in.ty >= L.saveMy + 46.0f && in.ty <= L.saveMy + 72.0f) {
+				edSaveCopyOrOverwrite(false);
+			} else if (in.ty >= L.saveMy + 80.0f && in.ty <= L.saveMy + 105.0f) {
+				if (in.tx >= L.saveMx + 16.0f && in.tx <= L.saveMx + 16.0f + bw) edSaveCopyOrOverwrite(true);
+				else if (in.tx >= L.saveMx + 24.0f + bw && in.tx <= L.saveMx + L.saveMw - 16.0f) sEdSaveModal = false;
 			}
 		}
 		return;
 	}
 	if (sEdExportModal) {
 		if ((in.down & KEY_B) || (in.editorCmd & 32)) { sEdExportModal = false; return; }
-		const float pw = 320, ph = 216, px = wx + (ww - pw) * 0.5f, py = wy + (wh - ph) * 0.5f;
+		const float px = L.expMx, py = L.expMy, pw = L.expMw, ph = L.expMh;
 		if (tap) {
-			if (in.ty >= py + 32 && in.ty <= py + 68) {
-				const float fw = (pw - 36) / 3.0f;
+			if (in.ty >= py + 43.0f && in.ty <= py + 81.0f) {
+				const float fw = (pw - 44.0f) / 3.0f;
 				for (int i = 0; i < 3; i++) {
-					if (in.tx >= px + 14 + i * (fw + 4) && in.tx <= px + 14 + i * (fw + 4) + fw) {
+					if (in.tx >= px + 16.0f + i * (fw + 6.0f) && in.tx <= px + 16.0f + i * (fw + 6.0f) + fw) {
 						if (!sEdHdr16 || i == photo_io::FMT_PNG) {
 							sEdExpFmt = i;
 							sEdExpEstDirty = true;
@@ -1206,35 +1570,35 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 						}
 					}
 				}
-			} else if (in.tx >= px + 14 && in.tx <= px + pw - 14 && in.ty >= py + 74 && in.ty <= py + 96) {
+			} else if (in.tx >= px + 16.0f && in.tx <= px + pw - 16.0f && in.ty >= py + 89.0f && in.ty <= py + 117.0f) {
 				sEdHdr16 = !sEdHdr16;
 				if (sEdHdr16) sEdExpFmt = photo_io::FMT_PNG;
 				sEdExpEstDirty = true;
 				audio::click(0.45f);
-			} else if (in.ty >= py + 114 && in.ty <= py + 133) {
-				const float cwChip = (pw - 38) / 6.0f;
+			} else if (in.ty >= py + 139.0f && in.ty <= py + 159.0f) {
+				const float cwChip = (pw - 52.0f) / 6.0f;
 				for (int i = 0; i < 6; i++) {
-					if (in.tx >= px + 14 + i * (cwChip + 2) && in.tx <= px + 14 + i * (cwChip + 2) + cwChip) {
+					if (in.tx >= px + 16.0f + i * (cwChip + 4.0f) && in.tx <= px + 16.0f + i * (cwChip + 4.0f) + cwChip) {
 						sEdExpRes = i;
 						sEdExpEstDirty = true;
 						audio::click(0.45f);
 						break;
 					}
 				}
-			} else if (in.ty >= py + 183 && in.ty <= py + 206) {
-				if (in.tx >= px + 14 && in.tx <= px + 14 + (pw - 32) * 0.55f) {
+			} else if (in.ty >= py + ph - 32.0f && in.ty <= py + ph - 8.0f) {
+				if (in.tx >= px + pw - 178.0f && in.tx <= px + pw - 110.0f) {
+					sEdExportModal = false;
+				} else if (in.tx >= px + pw - 102.0f && in.tx <= px + pw - 16.0f) {
 					const photo_io::ExportFormat ef = photo_io::effectiveFormat((photo_io::ExportFormat)sEdExpFmt, sEdHdr16);
 					char defName[160];
 					snprintf(defName, sizeof defName, "%s_export%s", sEdStem, photo_io::formatExt(ef));
 					sEdAwaitingDialog = true;
 					photo_io::showSaveDialog(defName, ef);
-				} else if (in.tx >= px + 18 + (pw - 32) * 0.55f && in.tx <= px + pw - 14) {
-					sEdExportModal = false;
 				}
 			}
 		}
-		if (in.touching && in.tx >= px + 10 && in.tx <= px + pw - 10 && in.ty >= py + 150 && in.ty <= py + 170) {
-			const int nc = (int)std::lround(clampf((in.tx - (px + 14)) / (pw - 28), 0.0f, 1.0f) * 100.0f);
+		if (in.touching && in.tx >= px + 12.0f && in.tx <= px + pw - 12.0f && in.ty >= py + 178.0f && in.ty <= py + 198.0f) {
+			const int nc = (int)std::lround(clampf((in.tx - (px + 16.0f)) / (pw - 32.0f), 0.0f, 1.0f) * 100.0f);
 			if (nc != sEdExpComp) { sEdExpComp = nc; sEdExpEstDirty = true; }
 		}
 		return;
@@ -1247,39 +1611,42 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		return;
 	}
 
-	// Toolbar click handling
-	if (tap && in.ty >= wy && in.ty <= wy + 28) {
-		float tx = wx + 4;
-		if (in.tx >= tx && in.tx <= tx + 22) { galRescan(sEdPath); goTo(SCREEN_GALLERY, -1); return; }
-		tx += 30;
-		for (int i = 0; i < 4; i++) {
-			if (in.tx >= tx && in.tx <= tx + 48) {
-				sEdTool = i;
+	// Toolbar click handling (exact match to EdLayout)
+	if (tap && in.ty >= wy && in.ty <= wy + L.topH) {
+		if (in.tx >= L.backX && in.tx <= L.backX + L.backW) { galRescan(sEdPath); goTo(SCREEN_GALLERY, -1); return; }
+		if (in.ty >= L.segY && in.ty <= L.segY + L.segH && in.tx >= L.segX && in.tx <= L.segX + L.segW) {
+			const int idx = (int)((in.tx - (L.segX + 2.0f)) / L.segBtnW);
+			if (idx >= 0 && idx < 4) {
+				sEdTool = idx;
 				sEdDirty = true;
 				audio::click(0.45f);
 				return;
 			}
-			tx += 50;
 		}
-		tx += 5;
-		if (in.tx >= tx && in.tx <= tx + 22) { edDoUndo(); return; } tx += 24;
-		if (in.tx >= tx && in.tx <= tx + 22) { edDoRedo(); return; } tx += 24;
-		if (in.tx >= tx && in.tx <= tx + 22) { sEdCompareHeld = true; return; } tx += 25;
-		if (in.tx >= tx && in.tx <= tx + 22) { sEdZoom = 1.0f; sEdPanX = sEdPanY = 0.0f; return; } tx += 24;
-		if (in.tx >= tx && in.tx <= tx + 22) { edZoomAt(2.0f, wx + ww * 0.33f, wy + wh * 0.5f, wx, wy, ww, wh); return; } tx += 25;
-		if (in.tx >= tx && in.tx <= tx + 22) { edPushUndo(); sEdParams.stampOn = !sEdParams.stampOn; sEdDirty = true; return; } tx += 24;
-		if (in.tx >= tx && in.tx <= tx + 22) { sEdParams.showHist = !sEdParams.showHist; return; }
-		if (in.tx >= wx + ww - 108 && in.tx <= wx + ww - 60) { sEdSaveModal = true; return; }
-		if (in.tx >= wx + ww - 56 && in.tx <= wx + ww - 4) { sEdExportModal = true; sEdExpEstDirty = true; return; }
+		for (int i = 0; i < 7; i++) {
+			const float ux = edUtilBtnX(L, i);
+			if (in.tx >= ux && in.tx <= ux + L.utilW) {
+				if (i == 0) edDoUndo();
+				else if (i == 1) edDoRedo();
+				else if (i == 2) sEdCompareHeld = true;
+				else if (i == 3) { sEdZoom = 1.0f; sEdPanX = sEdPanY = 0.0f; }
+				else if (i == 4) edZoomAt(2.0f, L.canvasX + L.canvasW * 0.5f, L.canvasY + L.canvasH * 0.5f, wx, wy, ww, wh);
+				else if (i == 5) { edPushUndo(); sEdParams.stampOn = !sEdParams.stampOn; sEdDirty = true; }
+				else if (i == 6) sEdParams.showHist = !sEdParams.showHist;
+				return;
+			}
+		}
+		if (in.tx >= L.saveX && in.tx <= L.saveX + L.saveW) { sEdSaveModal = true; return; }
+		if (in.tx >= L.exportX && in.tx <= L.exportX + L.exportW) { sEdExportModal = true; sEdExpEstDirty = true; return; }
 	}
 
 	float cx, cy, cw, ch, sx, sy, sw, sh;
 	edCanvasRect(wx, wy, ww, wh, &cx, &cy, &cw, &ch, &sx, &sy, &sw, &sh);
 
-	// Canvas zoom pill clicks
-	if (tap && in.tx >= cx + 8 && in.tx <= cx + 96 && in.ty >= cy + ch - 24 && in.ty <= cy + ch - 6) {
-		if (in.tx <= cx + 28) edZoomAt(sEdZoom / 1.25f, cx + cw * 0.5f, cy + ch * 0.5f, wx, wy, ww, wh);
-		else if (in.tx >= cx + 76) edZoomAt(sEdZoom * 1.25f, cx + cw * 0.5f, cy + ch * 0.5f, wx, wy, ww, wh);
+	// Floating zoom pill clicks
+	if (tap && in.tx >= L.zoomX && in.tx <= L.zoomX + L.zoomW && in.ty >= L.zoomY && in.ty <= L.zoomY + L.zoomH) {
+		if (in.tx <= L.zoomX + 24.0f) edZoomAt(sEdZoom / 1.25f, cx + cw * 0.5f, cy + ch * 0.5f, wx, wy, ww, wh);
+		else if (in.tx >= L.zoomX + L.zoomW - 24.0f) edZoomAt(sEdZoom * 1.25f, cx + cw * 0.5f, cy + ch * 0.5f, wx, wy, ww, wh);
 		return;
 	}
 
@@ -1288,7 +1655,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		if (in.tx >= cx && in.tx <= cx + cw) {
 			edZoomAt(sEdZoom * (in.wheel > 0 ? 1.18f : 0.85f), (float)in.tx, (float)in.ty, wx, wy, ww, wh);
 		} else if (sEdTool == PT_COLOR) {
-			sEdColorScroll = clampf(sEdColorScroll - in.wheel * 22.0f, 0.0f, fmaxf(0.0f, 12 * 24.0f - (wh - 92)));
+			sEdColorScroll = clampf(sEdColorScroll - in.wheel * 24.0f, 0.0f, fmaxf(0.0f, 12 * 28.0f - (L.sideH - 80.0f)));
 		}
 	}
 	if ((in.middleHeld || (in.spaceHeld && in.touching)) && !sEdPanning) {
@@ -1388,46 +1755,52 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		return;
 	}
 
-	// Sidebar interactions
-	const float rx = wx + ww * 0.67f, ry = wy + 30, rw = ww * 0.33f - 4, rh = wh - 34;
-	if (sEdTool == PT_CROP && tap && in.tx >= rx) {
-		const float bw = (rw - 24) / 3.0f;
+	// Sidebar interactions (exact match to EdLayout)
+	const float x0 = L.innerX, iw = L.innerW;
+	if (sEdTool == PT_CROP && tap && in.tx >= L.sideX) {
+		const float c1y = L.sideY + 32.0f, c1h = 74.0f;
+		const float bw = (iw - 28.0f) / 3.0f;
 		for (int i = 0; i < 5; i++) {
-			const float bx = rx + 8 + (i % 3) * (bw + 4), by = ry + 28 + (i / 3) * 24;
-			if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 20) { edApplyAspectPreset(i); return; }
+			const float bx = x0 + 9.0f + (i % 3) * (bw + 5.0f), by = c1y + 21.0f + (i / 3) * 26.0f;
+			if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 21.0f) { edApplyAspectPreset(i); return; }
 		}
-		const float ty2 = ry + 86, hw = (rw - 20) * 0.5f;
-		if (in.ty >= ty2 && in.ty <= ty2 + 22) {
-			if (in.tx < rx + 10 + hw) { edPushUndo(); sEdParams.rot90 = (sEdParams.rot90 + 1) & 3; sEdDirty = true; }
+		const float c2y = c1y + c1h + 10.0f;
+		const float hw = (iw - 23.0f) * 0.5f;
+		if (in.ty >= c2y + 21.0f && in.ty <= c2y + 43.0f) {
+			if (in.tx < x0 + 11.5f + hw) { edPushUndo(); sEdParams.rot90 = (sEdParams.rot90 + 1) & 3; sEdDirty = true; }
 			else { edPushUndo(); sEdParams.flipH = !sEdParams.flipH; sEdDirty = true; }
 			sEdExpEstDirty = true;
-		} else if (in.ty >= ty2 + 26 && in.ty <= ty2 + 48) {
-			if (in.tx < rx + 10 + hw) { edPushUndo(); sEdParams.flipV = !sEdParams.flipV; sEdDirty = true; }
+		} else if (in.ty >= c2y + 47.0f && in.ty <= c2y + 69.0f) {
+			if (in.tx < x0 + 11.5f + hw) { edPushUndo(); sEdParams.flipV = !sEdParams.flipV; sEdDirty = true; }
 			else { edPushUndo(); sEdParams.cx0 = 0; sEdParams.cy0 = 0; sEdParams.cx1 = 1; sEdParams.cy1 = 1; sEdAspect = 0; sEdDirty = true; }
 			sEdExpEstDirty = true;
 		}
-	} else if (sEdTool == PT_MARKUP && in.tx >= rx) {
+	} else if (sEdTool == PT_MARKUP && in.tx >= L.sideX) {
+		const float c1y = L.sideY + 32.0f, c1h = 100.0f;
+		const float c2y = c1y + c1h + 10.0f;
 		if (tap) {
-			const float bw = (rw - 20) * 0.5f;
+			const float bw = (iw - 23.0f) * 0.5f;
 			for (int i = 0; i < 6; i++) {
-				const float bx = rx + 8 + (i & 1) * (bw + 4), by = ry + 28 + (i >> 1) * 24;
-				if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 20) { sEdMarkupKind = i; return; }
+				const float bx = x0 + 9.0f + (i & 1) * (bw + 5.0f), by = c1y + 21.0f + (i >> 1) * 25.0f;
+				if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 21.0f) { sEdMarkupKind = i; return; }
 			}
 			for (int i = 0; i < 4; i++) {
-				if (in.tx >= rx + 8 + i * 28 && in.tx <= rx + 28 + i * 28 && in.ty >= ry + 122 && in.ty <= ry + 140) { sEdColorIdx = i; return; }
+				const float scx = x0 + 19.0f + i * 26.0f, scy = c2y + 30.0f;
+				if (fabsf(in.tx - scx) <= 11.0f && fabsf(in.ty - scy) <= 11.0f) { sEdColorIdx = i; return; }
 			}
-			if (in.ty >= ry + rh - 28 && in.ty <= ry + rh - 6 && !sEdStrokes.empty()) {
+			if (in.ty >= L.sideY + L.sideH - 32.0f && in.ty <= L.sideY + L.sideH - 10.0f && !sEdStrokes.empty()) {
 				edPushUndo(); sEdStrokes.clear(); sEdDirty = true; sEdExpEstDirty = true; return;
 			}
 		}
-		if (in.touching && in.ty >= ry + 160 && in.ty <= ry + 178) {
-			sEdBrushSize = 2.0f + clampf((in.tx - (rx + 8)) / (rw - 16), 0.0f, 1.0f) * 28.0f;
+		if (in.touching && in.ty >= c2y + 58.0f && in.ty <= c2y + 78.0f) {
+			sEdBrushSize = 2.0f + clampf((in.tx - (x0 + 9.0f)) / (iw - 18.0f), 0.0f, 1.0f) * 28.0f;
 		}
-	} else if (sEdTool == PT_FILTERS && tap && in.tx >= rx) {
-		const float bw = (rw - 20) * 0.5f;
+	} else if (sEdTool == PT_FILTERS && tap && in.tx >= L.sideX) {
+		const float c1y = L.sideY + 32.0f;
+		const float bw = (iw - 23.0f) * 0.5f;
 		for (int i = 0; i < 11; i++) {
-			const float bx = rx + 8 + (i & 1) * (bw + 4), by = ry + 28 + (i >> 1) * 24;
-			if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 20) {
+			const float bx = x0 + 9.0f + (i & 1) * (bw + 5.0f), by = c1y + 21.0f + (i >> 1) * 24.5f;
+			if (in.tx >= bx && in.tx <= bx + bw && in.ty >= by && in.ty <= by + 20.5f) {
 				edPushUndo();
 				sEdParams.filterId = i;
 				sEdDirty = true;
@@ -1437,10 +1810,10 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 			}
 		}
 	} else if (sEdTool == PT_COLOR) {
-		const float listTop = ry + 26, listH = rh - 58;
-		if (tap && in.tx >= rx && in.ty >= ry + rh - 26 && in.ty <= ry + rh - 6) { edResetAll(); return; }
-		if (tap && in.tx >= rx && in.ty >= listTop && in.ty <= listTop + listH) {
-			const int idx = (int)((in.ty - (listTop + 4) + sEdColorScroll) / 24.0f);
+		const float listTop = L.sideY + 32.0f, listH = L.sideH - 72.0f;
+		if (tap && in.tx >= L.sideX && in.ty >= L.sideY + L.sideH - 32.0f && in.ty <= L.sideY + L.sideH - 10.0f) { edResetAll(); return; }
+		if (tap && in.tx >= L.sideX && in.ty >= listTop && in.ty <= listTop + listH) {
+			const int idx = (int)((in.ty - (listTop + 8.0f) + sEdColorScroll) / 28.0f);
 			if (idx >= 0 && idx < 12) {
 				if (idx == sEdLastSliderIdx && (sTime - sEdLastSliderClickT) < 0.35f) {
 					edPushUndo();
@@ -1458,7 +1831,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		}
 		if (sEdActiveSlider >= 0 && in.touching) {
 			if (sEdWaitingSliderSnap) { edPushUndo(); sEdWaitingSliderSnap = false; }
-			const float v01 = clampf((in.tx - (rx + 8)) / (rw - 16), 0.0f, 1.0f);
+			const float v01 = clampf((in.tx - (x0 + 9.0f)) / (iw - 18.0f), 0.0f, 1.0f);
 			sEdParams.sliders[sEdActiveSlider] = v01 * 200.0f - 100.0f;
 			sEdDirty = true;
 			sEdExpEstDirty = true;

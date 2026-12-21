@@ -161,6 +161,20 @@ void text(const char* s, float x, float y, float scale, u32 color, Align align) 
 	textRun(s, x, y, scale, color, FONT_FILL);
 }
 
+void textPlain(const char* s, float x, float y, float scale, u32 color, Align align) {
+	if (sPanelCount) {
+		const float fit = fitScale(s, x, y, scale, align);
+		y += (scale - fit) * gTextBoost * 16;
+		scale = fit;
+	}
+	if (align != ALIGN_LEFT) {
+		float w = textWidth(s, scale);
+		x -= align == ALIGN_CENTER ? w * 0.5f : w;
+	}
+	scale *= gTextBoost;
+	textRun(s, x, y, scale, color, FONT_FILL);
+}
+
 // High Contrast signs: a solid dark panel with a light edge. The focus frame stays an edge only.
 void contrastSign(int idx, float x, float y, float w, float h, u32 color) {
 	const float t = 2;

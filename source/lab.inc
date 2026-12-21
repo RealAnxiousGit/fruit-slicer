@@ -174,6 +174,13 @@ static void labField() {
 	gFieldW = wasW;
 	gFieldH = wasH;
 	labCheck(follows, "an upright field throws from its own bottom edge with stronger gravity");
+#if !PORT_ANDROID && !PORT_WEB
+	const float hr720 = gfx::fieldHeadroomFor(720.0f);
+	const float hr1440 = gfx::fieldHeadroomFor(1440.0f);
+	const float hr2160 = gfx::fieldHeadroomFor(2160.0f);
+	labCheck(hr720 == 1.0f && hr1440 >= 1.30f && hr2160 >= 1.50f,
+	         "desktop high-res headroom keeps 720p at 1.0x and expands 1440p/4K playfields");
+#endif
 #endif
 }
 

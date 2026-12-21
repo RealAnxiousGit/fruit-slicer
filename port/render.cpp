@@ -852,10 +852,26 @@ void fieldFor(float a, float* w, float* h) {
 	}
 }
 
+float fieldHeadroomFor(float pixelH) {
+#if !PORT_ANDROID && !PORT_WEB
+	if (pixelH <= 900.0f) return 1.0f;
+	if (pixelH <= 1080.0f) return 1.0f + 0.08f * ((pixelH - 900.0f) / 180.0f);
+	if (pixelH <= 1440.0f) return 1.08f + 0.26f * ((pixelH - 1080.0f) / 360.0f);
+	return 1.34f + 0.22f * SDL_clamp((pixelH - 1440.0f) / 720.0f, 0.0f, 1.0f);
+#else
+	(void)pixelH;
+	return 1.0f;
+#endif
+}
+
 static void updateField() {
 	const float uw = SDL_max(1.0f, sWinW - sSafeL - sSafeR);
 	const float uh = SDL_max(1.0f, sWinH - sSafeT - sSafeB);
 	fieldFor(uh > 0 ? uw / uh : 16.0f / 9, &gFieldW, &gFieldH);
+	const float physH = uh / SDL_max(0.25f, sRenderScale);
+	const float hr = (uw >= uh) ? fieldHeadroomFor(physH) : 1.0f;
+	gFieldW *= hr;
+	gFieldH *= hr;
 }
 
 static inline float fieldUnit() {
