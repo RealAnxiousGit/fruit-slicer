@@ -71,4 +71,6 @@ const char* lbText();   // finished response text, kept until next lbRequest
 // Desktop F2 screenshot shortcut (stubbed false on 3DS / non-desktop ports).
 bool screenshotTriggered();
 bool nextScreenshotPath(char* out, int size);
+// Desktop R quick restart shortcut (stubbed false on 3DS / non-desktop ports).
+bool quickRestartTriggered();
 }  // namespace port

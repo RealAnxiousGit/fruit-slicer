@@ -10,8 +10,19 @@ struct RadioEntry {
 };
 
 static bool sRadioGrid = false;
+static bool sRadioFavsOnly = false;
 static bool sRadioDropOpen = false;
 static bool sRadioOsc = false;
+
+static bool radioIsFav(int t) {
+	if (t < 0 || t >= 128) return false;
+	return (gSave.radioFavs[t >> 6] & (1ull << (t & 63))) != 0;
+}
+static void radioToggleFav(int t) {
+	if (t < 0 || t >= 128) return;
+	gSave.radioFavs[t >> 6] ^= (1ull << (t & 63));
+	saveWrite();
+}
 static bool sRadioTyping = false;
 static char sRadioQuery[28] = "";
 static int sRadioSel = 0;
@@ -102,6 +113,7 @@ static int radioBuildList(RadioEntry* out, int cap) {
 	int n = 0;
 	auto push = [&](const RadioEntry& e) {
 		if (n >= cap) return;
+		if (sRadioFavsOnly && !e.isAuto && !radioIsFav(e.track)) return;
 		if (sRadioQuery[0]) {
 			const char* kindTag = e.isAuto ? "auto shuffle" : (e.isBoss ? "boss" : "regular");
 			if (!ciContains(e.title, sRadioQuery) && !ciContains(e.tags, sRadioQuery) && !ciContains(kindTag, sRadioQuery))
@@ -526,6 +538,11 @@ static void updateRadio(const Input& in, bool wasTouching) {
 		sRadioOsc = true;
 		return;
 	}
+	if ((in.down & KEY_X) && !sRadioTyping && sRadioSel >= 0 && sRadioSel < n && !list[sRadioSel].isAuto) {
+		audio::click();
+		radioToggleFav(list[sRadioSel].track);
+		return;
+	}
 	if ((in.down & KEY_Y) && !sRadioTyping) {
 		audio::click();
 		sRadioDropOpen = false;
@@ -566,7 +583,8 @@ static void updateRadio(const Input& in, bool wasTouching) {
 	const Button dropBtn = {238, 10, 72, 22, ""};
 	const float dropX = 238.0f, dropW = 72.0f;
 #endif
-	const Button searchBtn = {12, 42, 268, 20, ""};
+	const Button searchBtn = {12, 42, 224, 20, ""};
+	const Button favBtn = {240, 42, 40, 20, "FAVS"};
 	const Button clearBtn = {284, 42, 26, 20, "X"};
 
 	if (in.touching) {
@@ -625,6 +643,14 @@ static void updateRadio(const Input& in, bool wasTouching) {
 				return;
 			}
 			sRadioDropOpen = false;
+		}
+		if (radioHit(favBtn, in.tx, in.ty)) {
+			audio::click();
+			sRadioFavsOnly = !sRadioFavsOnly;
+			sRadioScroll = 0.0f;
+			sRadioSel = 0;
+			sRadioPreviewIdx = -1;
+			return;
 		}
 		if (radioHit(clearBtn, in.tx, in.ty)) {
 			audio::click();
@@ -770,15 +796,17 @@ static void drawRadio() {
 	gfx::text(sRadioGrid ? "GRID v" : "LIST v", 274, 15, 0.32f, COL_ACCENT, ALIGN_CENTER);
 #endif
 
-	// Search Bar (below kBack so zero overlap)
-	drawPlank(12, 42, 268, 20, sRadioTyping, false);
+	// Search Bar + FAVS filter toggle (below kBack so zero overlap)
+	drawPlank(12, 42, 224, 20, sRadioTyping, false);
 	if (sRadioQuery[0]) {
 		char qbuf[32];
 		snprintf(qbuf, sizeof qbuf, "%s%s", sRadioQuery, sRadioTyping ? "_" : "");
-		fitText(qbuf, 22, 46, 0.34f, 246, COL_CREAM, ALIGN_LEFT);
+		fitText(qbuf, 22, 46, 0.34f, 204, COL_CREAM, ALIGN_LEFT);
 	} else {
 		gfx::text(sRadioTyping ? "_" : "Search title or tag...", 22, 46, 0.34f, sRadioTyping ? COL_ACCENT : COL_DIM);
 	}
+	drawPlank(240, 42, 40, 20, sRadioFavsOnly, false);
+	gfx::text("FAVS", 260, 46, 0.28f, sRadioFavsOnly ? COL_ACCENT : COL_CREAM, ALIGN_CENTER);
 	drawPlank(284, 42, 26, 20, false, false);
 	gfx::text("X", 297, 46, 0.34f, COL_CREAM, ALIGN_CENTER);
 
@@ -802,8 +830,10 @@ static void drawRadio() {
 
 			const bool sel = (i == sRadioSel);
 			const bool eq = radioIsEquipped(list[i]);
+			const bool fav = !list[i].isAuto && radioIsFav(list[i].track);
 			drawPlank(x, y, w, h, sel, false);
 			if (eq) gfx::rect(x, y, 3, h, COL_ACCENT);
+			if (fav) gfx::text("*", x + 6, y + 3, 0.36f, rgba(255, 220, 90, 255));
 
 			const bool isCust = !list[i].isAuto && !list[i].isBoss && list[i].track >= kTrackCount;
 			const char* kindLbl = list[i].isAuto ? "AUTO" : (list[i].isBoss ? "BOSS" : (isCust ? "CUST" : "REG"));

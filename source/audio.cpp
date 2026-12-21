@@ -234,12 +234,29 @@ static bool inAutoPool(int context, int t) {
 	return context != MUSIC_ZEN || calmTrack(t);
 }
 
+static bool isRadioFav(int t) {
+	if (t < 0 || t >= 128) return false;
+	return (gSave.radioFavs[t >> 6] & (1ull << (t & 63))) != 0;
+}
+
 static int pickAuto(int context, int avoid) {
+	int favPool[kTrackCount + kCustomSongsMax], favN = 0;
 	int pool[kTrackCount], n = 0;
-	for (int t = 0; t < kTrackCount; t++)
-		if (t != avoid && inAutoPool(context, t)) pool[n++] = t;
-	if (n == 0) return inAutoPool(context, avoid) ? avoid : kAutoTrack[context];
+	for (int t = 0; t < kTrackCount; t++) {
+		if (t != avoid && inAutoPool(context, t)) {
+			pool[n++] = t;
+			if (isRadioFav(t)) favPool[favN++] = t;
+		}
+	}
+#if PORT_CUSTOM_MUSIC
+	const int total = trackCount();
+	for (int t = kTrackCount; t < total; t++) {
+		if (t != avoid && isRadioFav(t)) favPool[favN++] = t;
+	}
+#endif
 	sShuffle = sShuffle * 1664525u + 1013904223u + (u32)(sClock * 1000);
+	if (favN > 0) return favPool[(sShuffle >> 8) % favN];
+	if (n == 0) return inAutoPool(context, avoid) ? avoid : kAutoTrack[context];
 	return pool[(sShuffle >> 8) % n];
 }
 

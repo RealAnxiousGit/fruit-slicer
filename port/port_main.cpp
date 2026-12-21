@@ -23,6 +23,7 @@
 
 namespace port {
 static bool sShotPending = false;
+static bool sRestartPending = false;
 struct AssetFile {
 	SDL_IOStream* io;
 	u8* mem;
@@ -418,7 +419,7 @@ int main(int, char**) {
 				case SDL_EVENT_KEY_DOWN: {
 					u32 b = keyBits(e.key.key);
 					const bool handledText = port::textKey(e.key.key);
-					const bool sysShortcut = e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || e.key.key == SDLK_F3 || e.key.key == SDLK_F2;
+					const bool sysShortcut = e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || e.key.key == SDLK_F3 || e.key.key == SDLK_F2 || e.key.key == SDLK_R;
 					if (e.key.key != SDLK_AC_BACK && (b != 0 || sysShortcut || handledText)) in.mode = 1 + INPUT_KEYMOUSE;
 					if (handledText) break;
 					if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
@@ -431,6 +432,10 @@ int main(int, char**) {
 					}
 					if (e.key.key == SDLK_F2) {
 						if (!e.key.repeat) port::sShotPending = true;
+						break;
+					}
+					if (e.key.key == SDLK_R && !port::sTyping) {
+						if (!e.key.repeat) port::sRestartPending = true;
 						break;
 					}
 					in.repeat |= b;
@@ -677,6 +682,18 @@ void shareCard(float x, float y, float w, float h) {
 	snprintf(sCardPath, sizeof sCardPath, "%s%s", folder, name);
 	gfx::requestShotArea(sCardPath, x, y, w, h);
 	sCardWaiting = true;
+}
+
+bool quickRestartTriggered() {
+	const bool r = sRestartPending;
+	sRestartPending = false;
+	return r;
+}
+
+void applyRawMouse() {
+#if !PORT_ANDROID && !PORT_WEB
+	SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, gSave.rawMouse ? "1" : "0");
+#endif
 }
 
 bool screenshotTriggered() {

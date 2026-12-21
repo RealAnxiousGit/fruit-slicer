@@ -991,12 +991,15 @@ void Game::commitScore() {
 		saveWrite();
 		return;
 	}
-	u32* bests = bestTable();
-	if (score > bests[mode]) bests[mode] = score;
-	if (score > best) {
-		best = score;
-		newBest = score > 0;
-		if (newBest) coinsBonus = 10;
+	const bool unrankedSeed = orchardLike() && orc.seededCustom;
+	if (!unrankedSeed) {
+		u32* bests = bestTable();
+		if (score > bests[mode]) bests[mode] = score;
+		if (score > best) {
+			best = score;
+			newBest = score > 0;
+			if (newBest) coinsBonus = 10;
+		}
 	}
 	gSave.totalFruit += sliced;
 	// Each coin caught is worth 5, and every 100 points adds one more.
@@ -1005,15 +1008,17 @@ void Game::commitScore() {
 		// Lucky Coin adds a quarter a level, and each boss beaten pays 10 more.
 		coinsBonus += (int)(runCoins() * 0.25f * orc.upgrade[CARD_LUCKY]) + 10 * orc.bossesBeaten;
 	}
-	if (mode == MODE_BOSSRUSH && orc.won) {
+	if (mode == MODE_BOSSRUSH && orc.won && !unrankedSeed) {
 		const u32 secs = (u32)(elapsed + 0.5f) > 0 ? (u32)(elapsed + 0.5f) : 1;
 		if (secs < 0xFFFF && (gSave.rushBestSecs == 0 || secs < gSave.rushBestSecs)) gSave.rushBestSecs = (u16)secs;
 	}
 	if (mode == MODE_ORCHARD) {
-		if (gSave.endlessRuns < 0xFFFFFFFFu) gSave.endlessRuns++;
-		const u16 bestRoom = (u16)(orc.room > 0xFFFF ? 0xFFFF : (orc.room < 1 ? 1 : orc.room));
-		if (bestRoom > gSave.endlessBestRoom) gSave.endlessBestRoom = bestRoom;
-		if (orc.level > gSave.endlessBestLevel) gSave.endlessBestLevel = (u16)orc.level;
+		if (!unrankedSeed) {
+			if (gSave.endlessRuns < 0xFFFFFFFFu) gSave.endlessRuns++;
+			const u16 bestRoom = (u16)(orc.room > 0xFFFF ? 0xFFFF : (orc.room < 1 ? 1 : orc.room));
+			if (bestRoom > gSave.endlessBestRoom) gSave.endlessBestRoom = bestRoom;
+			if (orc.level > gSave.endlessBestLevel) gSave.endlessBestLevel = (u16)orc.level;
+		}
 		orchardClearSave();
 	}
 	if (spChallenge) {

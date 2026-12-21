@@ -155,6 +155,7 @@ static bool achCheckAllowed(int id) {
 #endif
 	if (sScreen == SCREEN_BOSS_TEST) return false;
 	if (sScreen == SCREEN_GAME && (sGame.mode == MODE_PRACTICE || sGame.passName != nullptr)) return false;
+	if (sScreen == SCREEN_GAME && sGame.orchardLike() && sGame.orc.seededCustom) return false;  // unranked custom seed
 	// Mixer runs only allow Mix It Up and Mixologist
 	if (sScreen == SCREEN_GAME && sGame.mode != MODE_DAILY && sGame.mixed) {
 		if (id != ACH_MIX_IT_UP && id != ACH_MIXOLOGIST) return false;

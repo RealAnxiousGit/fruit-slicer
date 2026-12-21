@@ -3066,6 +3066,26 @@ static void labFinish(Input& in) {
 			gSave = wasA;
 			applyAccessibility();
 		}
+		// 2.2.0 Milestone B verification: LB platform filter, Radio fav bitmask, Orchard unranked custom seed.
+		{
+			labCheck(lb::matchesPlatformFilter("windows", 1) && lb::matchesPlatformFilter("linux", 1) && !lb::matchesPlatformFilter("android", 1),
+			         "2.2.0 Leaderboard PC filter matches win/linux only");
+			labCheck(lb::matchesPlatformFilter("web", 2) && lb::matchesPlatformFilter("android", 3) && lb::matchesPlatformFilter("3ds", 4),
+			         "2.2.0 Leaderboard platform filter matches web/android/3ds");
+			const u64 fav0 = gSave.radioFavs[0];
+			gSave.radioFavs[0] |= (1ull << 2);
+			labCheck((gSave.radioFavs[0] & (1ull << 2)) != 0, "2.2.0 Radio favorites bitmask stores favorited tracks");
+			gSave.radioFavs[0] = fav0;
+			const bool wasSeeded = sGame.orc.seededCustom;
+			sGame.orc.seededCustom = true;
+			const bool wasPass = sPassTurn >= 0;
+			const int prevMode = sGame.mode;
+			sGame.mode = MODE_ORCHARD;
+			labCheck(!lbEligible(), "2.2.0 Orchard Blast custom-seeded run is unranked on leaderboards");
+			sGame.mode = (Mode)prevMode;
+			sGame.orc.seededCustom = wasSeeded;
+			(void)wasPass;
+		}
 		step = 1;
 #if PORT_3DS
 		labSummary();

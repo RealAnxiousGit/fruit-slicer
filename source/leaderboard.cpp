@@ -465,6 +465,21 @@ void tick() {
 	}
 }
 
+bool matchesPlatformFilter(const char* platform, u8 filter) {
+	if (filter == 0) return true;  // All
+	if (!platform || !platform[0]) return filter == 2;
+	char lo[16] = {};
+	for (int i = 0; i < 15 && platform[i]; i++) {
+		char c = platform[i];
+		lo[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+	}
+	if (filter == 1) return strstr(lo, "win") || strstr(lo, "lin") || strstr(lo, "pc") || strstr(lo, "mac");
+	if (filter == 2) return strstr(lo, "web") || strstr(lo, "html");
+	if (filter == 3) return strstr(lo, "and");
+	if (filter == 4) return strstr(lo, "3ds");
+	return true;
+}
+
 const BoardView& view() { return sView; }
 
 void clearView() {

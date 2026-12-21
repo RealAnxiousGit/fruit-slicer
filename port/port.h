@@ -121,6 +121,8 @@ float displayRefreshHz();
 int maxFpsTarget();
 bool hdrSupported();
 void applyHdr();
+void applyRawMouse();
+void applyAudioLatency();
 void applyPreset(int preset);  // Performance, Quality or Beautiful
 void matchPreset();       // names the preset the graphics settings match, or Custom
 void applyGraphics();     // after a graphics row changes: textures reload if their quality did

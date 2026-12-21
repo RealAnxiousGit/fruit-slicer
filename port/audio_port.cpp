@@ -178,6 +178,8 @@ bool init() {
 		return false;
 	}
 	SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, kRate};
+	const char* bufHint = gSave.audioLatency == 1 ? "256" : (gSave.audioLatency == 2 ? "1024" : "512");
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, bufHint);
 	sLock = SDL_CreateMutex();
 #ifdef TEST_RECORD
 	// Trailer capture: the game runs as fast as it can draw, so sound is mixed a frame at a time into a file
@@ -232,6 +234,29 @@ void shutdown() {
 	if (sLock) SDL_DestroyMutex(sLock);
 	sLock = nullptr;
 }
+
+}  // namespace audioport
+
+namespace port {
+void applyAudioLatency() {
+#if !PORT_WEB && !PORT_ANDROID
+	const char* bufHint = gSave.audioLatency == 1 ? "256" : (gSave.audioLatency == 2 ? "1024" : "512");
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, bufHint);
+	if (audioport::sStream) {
+		SDL_LockMutex(audioport::sLock);
+		SDL_AudioStream* old = audioport::sStream;
+		audioport::sStream = nullptr;
+		SDL_UnlockMutex(audioport::sLock);
+		SDL_DestroyAudioStream(old);
+		SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, audioport::kRate};
+		audioport::sStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audioport::feed, nullptr);
+		if (audioport::sStream) SDL_ResumeAudioStreamDevice(audioport::sStream);
+	}
+#endif
+}
+}  // namespace port
+
+namespace audioport {
 
 s16* alloc(u32 bytes) { return (s16*)malloc(bytes); }
 void release(s16* p) {

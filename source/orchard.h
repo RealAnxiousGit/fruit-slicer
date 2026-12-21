@@ -199,6 +199,7 @@ struct Orchard {
 	u8 resumeFocus;      // 0 = Continue, 1 = Start Over
 	u16 savedRoom;       // room shown in the Continue prompt
 	u32 runSeed;         // deterministic seed determining boss order & wave variety for this run
+	bool seededCustom;   // true when started with a user-entered custom seed (unranked)
 	u8 bossOrder[kRegularBossCount];
 	// Health.
 	float hp, maxHp;

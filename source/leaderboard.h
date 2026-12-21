@@ -26,6 +26,7 @@ struct BoardView {
 // Update-proof string slug per mode (empty/nullptr for invalid or Practice).
 const char* modeSlug(int mode, bool endless);
 const char* platformTag();
+bool matchesPlatformFilter(const char* platform, u8 filter);
 
 // Sanitizes a leaderboard display name to <= 6 safe characters ([A-Za-z0-9 _-]).
 // Returns true if at least one non-space character remains; cleanName() falls back to "PLAYER".

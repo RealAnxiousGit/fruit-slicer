@@ -1515,10 +1515,14 @@ static const Row kMixerRows[] = {
 	{ROW_CHOICE, "Double Bombs", &gSave.mixer[MIX_DOUBLE_BOMBS], 0, 1, kOffOn, 0, 0, ACT_NONE, "Twice the bombs in every wave.", "Zen stays bomb-free."},
 	{ROW_CHOICE, "Sides Only", &gSave.mixer[MIX_SIDES], 0, 1, kOffOn, 0, 0, ACT_NONE, "Fruit only comes in", "from the left and right."},
 };
+static const char* const kAudioLatencyNames[] = {"Normal", "Low", "Safe"};
 static Row kAudioRows[] = {
 	{ROW_SLIDER, "Sound Effects", &gSave.sfx, 0, 100, nullptr, 0, 100, ACT_NONE, "Slices, combos and bombs.", ""},
 	{ROW_SLIDER, "Music", &gSave.music, 0, 100, nullptr, 0, 100, ACT_NONE, "Menu and game music.", ""},
 	{ROW_SLIDER, "Menu Sounds", &gSave.menuSfx, 0, 100, nullptr, 0, 100, ACT_NONE, "The tap when you press a sign.", ""},
+#if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
+	{ROW_CHOICE, "Audio Latency", &gSave.audioLatency, 0, 2, kAudioLatencyNames, 0, 0, ACT_NONE, "Low: tighter SFX on 144Hz.", "Safe: prevents crackles on slow CPUs."},
+#endif
 	{ROW_ACTION, "Latency Test", nullptr, 0, 0, nullptr, 0, 0, ACT_LATENCY, "Slice in time with a metronome", "to set Beat Timing for you."},
 	{ROW_SLIDER, "Beat Timing", &gSave.beatLatency, 0, 200, nullptr, 0, 0, ACT_NONE, "Moves the Beat Slice beat. Raise it", "if your slices land late."},
 	{ROW_ACTION, "Reset Audio", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_AUDIO, "Puts these back to their defaults.", ""},
@@ -1612,6 +1616,9 @@ static const Row kGameplayMoreRows[] = {
 	{ROW_SLIDER, "Slice Forgiveness", &gSave.forgiveness, 0, 100, nullptr, 70, 130, ACT_NONE, "How close a swipe must pass.", "100% is normal."},
 	{ROW_SLIDER, "Frenzy Drain", &gSave.frenzyDrain, 0, 100, nullptr, 40, 160, ACT_NONE, "How fast the meter drops.", "100% is normal."},
 	{ROW_CHOICE, "Snap Assist", &gSave.snapAssist, 0, 1, kOffOn, 0, 0, ACT_NONE, "Bends the point gently toward", "a fruit just ahead of it."},
+#if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
+	{ROW_CHOICE, "Raw Mouse Input", &gSave.rawMouse, 0, 1, kOffOn, 0, 0, ACT_NONE, "Bypasses OS pointer scaling", "for consistent 144Hz swipes."},
+#endif
 	{ROW_ACTION, "Reset Gameplay", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_GAMEPLAY, "Puts these back to their defaults.", "Your scores stay."},
 	{ROW_ACTION, "Reset Controls", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_CONTROLS, "Puts these back to their defaults.", ""},
 };
@@ -1927,6 +1934,8 @@ static void changedSetting(const Row& r) {
 	if (r.value == &gSave.vsync) port::applyVsync();
 #if !PORT_ANDROID && !PORT_WEB
 	if (r.value == &gSave.hdrOn) port::applyHdr();
+	if (r.value == &gSave.rawMouse) port::applyRawMouse();
+	if (r.value == &gSave.audioLatency) port::applyAudioLatency();
 #endif
 	if (r.value == &gSave.preset) {
 		port::applyPreset(gSave.preset);
@@ -3838,10 +3847,18 @@ static void drawStats() {
 			char myPid[24];
 			lb::formatPlayerId(gSave.leaderboardId, myPid, sizeof myPid);
 			gfx::setClip(14, 86, 292, 114);
-			for (int row = 0; row < kGlobalRowsVis && sGlobalScroll + row < v.count; row++) {
-				const int i = sGlobalScroll + row;
+			int shown = 0, visTotal = 0;
+			for (int i = 0; i < v.count; i++) {
+				if (lb::matchesPlatformFilter(v.entries[i].platform, gSave.lbPlatform)) visTotal++;
+			}
+			const int maxFScroll = visTotal > kGlobalRowsVis ? visTotal - kGlobalRowsVis : 0;
+			if (sGlobalScroll > maxFScroll) sGlobalScroll = maxFScroll;
+			int skip = sGlobalScroll;
+			for (int i = 0; i < v.count && shown < kGlobalRowsVis; i++) {
 				const lb::Entry& e = v.entries[i];
-				const float ry = 88.0f + row * 14.0f;
+				if (!lb::matchesPlatformFilter(e.platform, gSave.lbPlatform)) continue;
+				if (skip > 0) { skip--; continue; }
+				const float ry = 88.0f + shown * 14.0f;
 				const bool isYou = e.playerId[0] && strcmp(e.playerId, myPid) == 0;
 				const u32 col = isYou ? COL_ACCENT : COL_CREAM;
 				if (isYou) gfx::rect(16, ry - 1, 282, 13, withAlpha(COL_ACCENT, 0.14f));
@@ -3851,9 +3868,13 @@ static void drawStats() {
 				gfx::text(buf, 188, ry + 0.5f, 0.26f, COL_DIM);
 				snprintf(buf, sizeof buf, "%lu", (unsigned long)e.score);
 				gfx::text(buf, 292, ry, 0.29f, col, ALIGN_RIGHT);
+				shown++;
 			}
 			gfx::clearClip();
-			if (v.count > kGlobalRowsVis) {
+			if (visTotal == 0) {
+				gfx::text("No scores for this platform.", 160, 138, 0.34f, COL_DIM, ALIGN_CENTER);
+			}
+			if (v.count > kGlobalRowsVis && visTotal > kGlobalRowsVis) {
 				const float trackH = 110.0f;
 				const float barH = fmaxf(14.0f, trackH * kGlobalRowsVis / v.count);
 				const float barY = 88.0f + (trackH - barH) * (maxScroll > 0 ? (float)sGlobalScroll / maxScroll : 0.0f);
@@ -3862,16 +3883,20 @@ static void drawStats() {
 			}
 		}
 		gfx::rect(16, 203, 288, 1, withAlpha(COL_DIM, 0.35f));
+		static const char* const kLbFilterNames[] = {"ALL", "PC", "WEB", "AND", "3DS"};
+		const Button fltBtn = {236, 206, 68, 22, kLbFilterNames[gSave.lbPlatform <= 4 ? gSave.lbPlatform : 0]};
+		drawPlank(fltBtn.x, fltBtn.y, fltBtn.w, fltBtn.h, gSave.lbPlatform > 0, false);
+		gfx::text(fltBtn.label, fltBtn.x + fltBtn.w * 0.5f, fltBtn.y + 4, 0.28f, gSave.lbPlatform > 0 ? COL_ACCENT : COL_CREAM, ALIGN_CENTER);
 		const u32 myBest = gSave.best[curMode];
 		if (v.status == lb::STATUS_READY && v.yourRank > 0) {
-			snprintf(buf, sizeof buf, "YOU: RANK %d OF %d   BEST %lu", v.yourRank, v.total > 0 ? v.total : v.yourRank, (unsigned long)v.yourScore);
-			fitText(buf, 160, 211, 0.30f, 284, COL_ACCENT);
+			snprintf(buf, sizeof buf, "YOU: RANK %d/%d  BEST %lu", v.yourRank, v.total > 0 ? v.total : v.yourRank, (unsigned long)v.yourScore);
+			fitText(buf, 122, 211, 0.29f, 212, COL_ACCENT);
 		} else if (!gSave.leaderboardName[0]) {
-			snprintf(buf, sizeof buf, "YOUR BEST: %lu   (SET NAME ON NEXT BEST)", (unsigned long)myBest);
-			fitText(buf, 160, 211, 0.28f, 284, COL_DIM);
+			snprintf(buf, sizeof buf, "BEST: %lu (SET NAME)", (unsigned long)myBest);
+			fitText(buf, 122, 211, 0.27f, 212, COL_DIM);
 		} else {
-			snprintf(buf, sizeof buf, "YOUR BEST: %lu   (BEAT YOUR BEST TO RANK!)", (unsigned long)myBest);
-			fitText(buf, 160, 211, 0.28f, 284, COL_DIM);
+			snprintf(buf, sizeof buf, "BEST: %lu (BEAT TO RANK)", (unsigned long)myBest);
+			fitText(buf, 122, 211, 0.27f, 212, COL_DIM);
 		}
 		return;
 	}
@@ -5326,6 +5351,7 @@ static bool lbEligible() {
 #if defined(DEV_TOOLS) && defined(BOSS_TEST_APP)
 	return false;
 #endif
+	if (sGame.orchardLike() && sGame.orc.seededCustom) return false;
 	return sGame.mode < MODE_COUNT && sPassTurn < 0 && !sGame.mixed && !sGame.assisted && !sGame.spChallenge;
 }
 
@@ -5810,12 +5836,13 @@ static void drawTopContent(Screen screen) {
 			{
 				// Coins saved, with what this run has made so far waiting to be added.
 				const bool hasRun = sGame.runCoins() > 0;
-				const float ph = hasRun ? 124.0f : 104.0f;
+				const bool showOrc = sGame.orchardLike();
+				const float ph = showOrc ? (hasRun ? 156.0f : 138.0f) : (hasRun ? 124.0f : 104.0f);
 				const float py = gfx::isPortrait() ? (234.0f - ph) : (240.0f - ph) * 0.5f;
 				topPanel(44, py, 312, ph);
 				gfx::setDepth(1.8f);
 				gfx::text("PAUSED", 200, py + 12, 0.96f, COL_CREAM, ALIGN_CENTER);
-				char cb[40];
+				char cb[64];
 				snprintf(cb, sizeof cb, "%lu", (unsigned long)gSave.coins);
 				float w = gfx::textWidth(cb, 0.48f);
 				gfx::sprite(SHEET_SPRITES, sprites_coin_idx, 200 - w / 2 - 6, py + 74, 0.52f, 0.52f);
@@ -5823,6 +5850,13 @@ static void drawTopContent(Screen screen) {
 				if (hasRun) {
 					snprintf(cb, sizeof cb, "+%lu FROM THIS RUN", (unsigned long)sGame.runCoins());
 					gfx::text(cb, 200, py + 94, 0.34f, COL_ACCENT, ALIGN_CENTER);
+				}
+				if (showOrc) {
+					const float sy = py + (hasRun ? 118.0f : 96.0f);
+					snprintf(cb, sizeof cb, "RM %d  LV %d  BOSS %d  %s", sGame.orc.room, sGame.orc.level, sGame.orc.bossesBeaten, sGame.orc.seededCustom ? "UNRANKED" : "RANKED");
+					fitText(cb, 200, sy, 0.29f, 286, COL_CREAM);
+					snprintf(cb, sizeof cb, "SEED %08lX", (unsigned long)sGame.orc.runSeed);
+					fitText(cb, 200, sy + 14.0f, 0.28f, 286, COL_DIM);
 				}
 			}
 #endif
@@ -7067,6 +7101,13 @@ static void updateFrame(const Input& in, bool wasTouching) {
 				beatImportTick();
 			}
 #endif
+			if (in.down & KEY_X) {
+				audio::click();
+				if (sDirty) saveWrite();
+				sDirty = false;
+				fadeThen(startLatencyTest);
+				break;
+			}
 			int t = menuInput(kBeatButtons, 2, SCREEN_BEAT, keys, wasTouching);
 			if (in.down & KEY_B) {
 				audio::click();
@@ -7348,7 +7389,13 @@ static void updateFrame(const Input& in, bool wasTouching) {
 				}
 				if (in.touching) {
 					if (!wasTouching) {
-						if (hit(kGlobalModeArrows[0], in.tx, in.ty)) {
+						const Button fltBtn = {236, 206, 68, 22, ""};
+						if (hit(fltBtn, in.tx, in.ty)) {
+							audio::click(0.5f);
+							gSave.lbPlatform = (u8)((gSave.lbPlatform + 1) % 5);
+							sGlobalScroll = 0;
+							saveWrite();
+						} else if (hit(kGlobalModeArrows[0], in.tx, in.ty)) {
 							audio::click(0.5f);
 							statsSelectGlobalMode(sGlobalModeIdx - 1);
 						} else if (hit(kGlobalModeArrows[1], in.tx, in.ty)) {
@@ -7449,6 +7496,19 @@ static void updateFrame(const Input& in, bool wasTouching) {
 			break;
 		case SCREEN_PAUSE: {
 			if (blocked) break;
+			if (port::quickRestartTriggered() && !sPauseStartOverConfirm) {
+				audio::click();
+				if (sGame.mode == MODE_ORCHARD) {
+					sPauseStartOverConfirm = true;
+					sPauseConfirmFocus = 1;
+				} else {
+					sOptionsFromPause = false;
+					audio::bossMusicEnd();
+					audio::tensionMusic(false);
+					fadeThen(startGame);
+				}
+				break;
+			}
 			if (sPauseStartOverConfirm) {
 				int t = touchButtons(kStartOverConfirmBtns, 2, in, wasTouching, sPauseConfirmFocus);
 				if (in.repeat & (KEY_LEFT | KEY_RIGHT)) {
@@ -7585,6 +7645,11 @@ static void updateFrame(const Input& in, bool wasTouching) {
 			for (int i = 0; i < kResultCount; i++) resultBtns[i] = resultButton(i);
 			if (!PORT_TWO_SCREENS) resultBtns[0] = {};
 			int t = menuInput(resultBtns, btnCount, SCREEN_RESULT, in, wasTouching);
+			if (port::quickRestartTriggered() && !sLbTypingName && sPassTurn < 0) {
+				audio::click();
+				fadeThen(startGame);
+				break;
+			}
 			if (elig && (in.down & KEY_Y)) {
 				audio::click();
 				t = kResultTopIdx;
