@@ -51,6 +51,10 @@ static float sBaseX, sBaseY, sShakeX, sShakeY;
 static bool sShaking;
 static bool sMenuShake;  // the menus shake too, for the Quit Game blast
 static char sShotPath[300];
+#if PORT_GALLERY
+static void (*sPostShotOverlay)() = nullptr;
+void setPostShotOverlay(void (*fn)()) { sPostShotOverlay = fn; }
+#endif
 static float sShotArea[4];  // part of the frame to keep, as fractions of it; no width keeps all of it
 static int sShotResult;     // 1 saved, -1 failed, 0 nothing yet
 #ifdef TEST_RECORD
@@ -684,6 +688,14 @@ void endFrame() {
 		sShotPath[0] = 0;
 		sShotArea[2] = 0;
 	}
+#if PORT_GALLERY
+	// Render camera flash & "Screenshot saved to" banner AFTER readback so rapid F2 presses never capture the flash.
+	if (sPostShotOverlay) {
+		sPostShotOverlay();
+		setAdditive(false);
+		flush();
+	}
+#endif
 	Uint64 from = SDL_GetTicksNS();
 	SDL_RenderPresent(sRenderer);
 	sPresentMs = (SDL_GetTicksNS() - from) / 1e6f;

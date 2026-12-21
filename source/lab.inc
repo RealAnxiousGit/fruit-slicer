@@ -3253,6 +3253,36 @@ static void labFinish(Input& in) {
 				const bool spOk = port::nextScreenshotPath(spBuf, sizeof spBuf);
 				labCheck(spOk && strstr(spBuf, "FruitSlicer_") != nullptr && strstr(spBuf, "//") == nullptr,
 				         "2.2.0 Screenshot path formats cleanly with native separators");
+				// Verify rapid consecutive screenshots NEVER capture the white camera flash.
+				char flashShot[600];
+				snprintf(flashShot, sizeof flashShot, "%s/__lab_flash_check.png", gallery::screenshotsDir());
+				const Screen prevScr = sScreen;
+				sScreen = SCREEN_RECORDS;
+				sShotFlashT = 0.30f;
+				gfx::requestShot(flashShot);
+				drawFrame();
+				sShotFlashT = 0.0f;
+				sScreen = prevScr;
+				photo_io::ImageRGBA16 fImg;
+				const bool fOk = photo_io::loadImage(flashShot, &fImg);
+				double sumL = 0.0;
+				const size_t nPix = (size_t)fImg.w * (size_t)fImg.h;
+				if (fOk && nPix > 0) {
+					for (size_t i = 0; i < nPix; i += 17)
+						sumL += (fImg.px[i * 4] + fImg.px[i * 4 + 1] + fImg.px[i * 4 + 2]) / (3.0 * 257.0);
+					sumL /= (double)((nPix + 16) / 17);
+				}
+				gallery::deleteItem(flashShot);
+				labCheck(fOk && sumL < 220.0, "2.2.0 Camera flash renders after screenshot readback (never captured in PNG)");
+				// Verify Gallery viewer drag-to-pan moves and clamps cleanly when zoomed.
+				sGalZoomed = true; sGalZoomAmt = 2.25f;
+				sGalZoomU = sGalZoomV = 0.5f;
+				sGalViewStartU = sGalViewStartV = 0.5f;
+				galPanViewer(-80.0f, 40.0f, 320.0f, 180.0f);
+				const float hw = 0.5f / 2.25f;
+				labCheck(sGalZoomU > 0.5f && sGalZoomV < 0.5f && sGalZoomU <= 1.0f - hw && sGalZoomV >= hw,
+				         "2.2.0 Gallery viewer drag-pan moves and clamps zoomed preview");
+				sGalZoomed = false; sGalZoomAmt = 1.0f;
 			}
 #endif
 		}

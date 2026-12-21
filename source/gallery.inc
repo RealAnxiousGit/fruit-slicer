@@ -24,6 +24,16 @@ static float sGalSlideDir = 1.0f; // +1 moving right, -1 moving left
 static bool sGalZoomed = false;
 static float sGalZoomAmt = 1.0f;
 static float sGalZoomU = 0.5f, sGalZoomV = 0.5f;
+static bool sGalViewDown = false, sGalViewMoved = false;
+static int sGalViewDownX = 0, sGalViewDownY = 0;
+static float sGalViewStartU = 0.5f, sGalViewStartV = 0.5f;
+
+static void galPanViewer(float dx, float dy, float dw, float dh) {
+	const float z = fmaxf(1.01f, sGalZoomAmt);
+	const float hw = 0.5f / z, hh = 0.5f / z;
+	sGalZoomU = clampf(sGalViewStartU - dx / fmaxf(1.0f, dw * z), hw, 1.0f - hw);
+	sGalZoomV = clampf(sGalViewStartV - dy / fmaxf(1.0f, dh * z), hh, 1.0f - hh);
+}
 
 static bool sGalMenuOpen = false;
 static float sGalMenuX = 0.0f, sGalMenuY = 0.0f;
@@ -117,6 +127,7 @@ static void openGallery() {
 	sGalViewing = false;
 	sGalZoomed = false;
 	sGalZoomAmt = 1.0f;
+	sGalViewDown = sGalViewMoved = false;
 	sGalMenuOpen = false;
 	sGalRenaming = false;
 	sGalConfirmDel = false;
@@ -140,6 +151,7 @@ static void galStepViewer(int dir) {
 	sGalSlideT = 1.0f;
 	sGalZoomed = false;
 	sGalZoomU = sGalZoomV = 0.5f;
+	sGalViewDown = sGalViewMoved = false;
 	audio::click(0.55f);
 }
 
@@ -151,6 +163,7 @@ static void galOpenViewer(int idx) {
 	sGalZoomed = false;
 	sGalZoomAmt = 1.0f;
 	sGalZoomU = sGalZoomV = 0.5f;
+	sGalViewDown = sGalViewMoved = false;
 	sGalMenuOpen = false;
 	sGalViewing = true;
 	audio::click(0.75f);
@@ -407,7 +420,7 @@ static void drawGalleryOverlay() {
 			gfx::sign(sprites_plank_idx, wx + ww - 30, ay - 20, 24, 40, withAlpha(COL_PLANK, 0.88f));
 			gfx::tri(wx + ww - 22, ay - 8, COL_CREAM, wx + ww - 13, ay, COL_CREAM, wx + ww - 22, ay + 8, COL_CREAM);
 		}
-		gfx::text(sGalZoomed ? "Click image to zoom out" : "Click image to zoom in", wx + ww * 0.5f, wy + wh - 15, 0.25f, COL_DIM, ALIGN_CENTER);
+		gfx::text(sGalZoomed ? "Drag to pan   |   Click to zoom out" : "Click image to zoom in", wx + ww * 0.5f, wy + wh - 15, 0.25f, COL_DIM, ALIGN_CENTER);
 	}
 
 	if (sGalMenuOpen) {
@@ -567,9 +580,36 @@ static void updateGallery(const Input& in, bool wasTouching) {
 			float dx, dy, dw, dh;
 			galFitRect(iw, ih, wx + 36, wy + 36, ww - 72, wh - 56, &dx, &dy, &dw, &dh);
 			if (in.tx >= dx && in.tx <= dx + dw && in.ty >= dy && in.ty <= dy + dh) {
+				sGalViewDown = true;
+				sGalViewMoved = false;
+				sGalViewDownX = in.tx;
+				sGalViewDownY = in.ty;
+				sGalViewStartU = sGalZoomU;
+				sGalViewStartV = sGalZoomV;
+			}
+		}
+		if (in.touching && sGalViewDown) {
+			const float mdx = (float)(in.tx - sGalViewDownX);
+			const float mdy = (float)(in.ty - sGalViewDownY);
+			if (fabsf(mdx) + fabsf(mdy) > 5.0f) sGalViewMoved = true;
+			if (sGalViewMoved && (sGalZoomed || sGalZoomAmt > 1.05f)) {
+				int iw = 0, ih = 0;
+				gallery::getThumb(sGalItems[sGalViewIdx].path, &iw, &ih);
+				float dx, dy, dw, dh;
+				galFitRect(iw, ih, wx + 36, wy + 36, ww - 72, wh - 56, &dx, &dy, &dw, &dh);
+				galPanViewer(mdx, mdy, dw, dh);
+			}
+		}
+		if (release && sGalViewDown) {
+			sGalViewDown = false;
+			if (!sGalViewMoved) {
+				int iw = 0, ih = 0;
+				gallery::getThumb(sGalItems[sGalViewIdx].path, &iw, &ih);
+				float dx, dy, dw, dh;
+				galFitRect(iw, ih, wx + 36, wy + 36, ww - 72, wh - 56, &dx, &dy, &dw, &dh);
 				if (!sGalZoomed) {
-					sGalZoomU = clampf((in.tx - dx) / dw, 0.0f, 1.0f);
-					sGalZoomV = clampf((in.ty - dy) / dh, 0.0f, 1.0f);
+					sGalZoomU = clampf((in.tx - dx) / fmaxf(1.0f, dw), 0.0f, 1.0f);
+					sGalZoomV = clampf((in.ty - dy) / fmaxf(1.0f, dh), 0.0f, 1.0f);
 					sGalZoomed = true;
 				} else {
 					sGalZoomed = false;

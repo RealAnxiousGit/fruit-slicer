@@ -92,9 +92,7 @@ static float sSlideDir = 1;
 static float sFade = 0;       // 0 clear, 1 black
 #if PORT_GALLERY
 static float sShotFlashT = 0.0f;
-static bool sShotFlashArmed = false;
 static float sShotBannerT = 0.0f;
-static bool sShotBannerArmed = false;
 static char sShotBannerPath[384];
 #endif
 #if !PORT_3DS
@@ -668,6 +666,16 @@ static void drawShotBanner(float wx, float wy, float ww) {
 	gfx::rect(bx + bw - 1.5f, by, 1.5f, bh, withAlpha(COL_ACCENT, a * 0.65f));
 	gfx::text("SCREENSHOT SAVED TO", wx + ww * 0.5f, by + 4.5f, 0.28f, withAlpha(COL_ACCENT, a), ALIGN_CENTER);
 	fitText(sShotBannerPath, wx + ww * 0.5f, by + 17.5f, 0.25f, bw - 16.0f, withAlpha(COL_CREAM, a), ALIGN_CENTER);
+}
+
+static void drawPostShotOverlay() {
+	if (sShotBannerT <= 0.0f && sShotFlashT <= 0.0f) return;
+	float fx, fy, fw, fh;
+	gfx::beginCorner();
+	gfx::windowArea(&fx, &fy, &fw, &fh);
+	drawShotBanner(fx, fy, fw);
+	if (sShotFlashT > 0.0f)
+		gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
 }
 #endif
 
@@ -7844,14 +7852,7 @@ static void drawFrame() {
 		}
 		if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
 #if PORT_GALLERY
-		if (sShotBannerT > 0.0f || sShotFlashT > 0.0f) {
-			float fx, fy, fw, fh;
-			gfx::beginCorner();
-			gfx::windowArea(&fx, &fy, &fw, &fh);
-			drawShotBanner(fx, fy, fw);
-			if (sShotFlashT > 0.0f)
-				gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
-		}
+		gfx::setPostShotOverlay(drawPostShotOverlay);
 #endif
 		gfx::endFrame();
 		return;
@@ -7961,14 +7962,7 @@ static void drawFrame() {
 #endif
 	if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
 #if PORT_GALLERY
-	if (sShotBannerT > 0.0f || sShotFlashT > 0.0f) {
-		float fx, fy, fw, fh;
-		gfx::beginCorner();
-		gfx::windowArea(&fx, &fy, &fw, &fh);
-		drawShotBanner(fx, fy, fw);
-		if (sShotFlashT > 0.0f)
-			gfx::rect(fx, fy, fw, fh, rgba(255, 255, 255, (u8)(clampf(sShotFlashT / 0.30f, 0.0f, 1.0f) * 235.0f)));
-	}
+	gfx::setPostShotOverlay(drawPostShotOverlay);
 #endif
 	gfx::endFrame();
 }
@@ -8285,22 +8279,14 @@ bool app::frame(Input& in, int steps) {
 #if PORT_GALLERY
 	if (sShotFlashT > 0.0f) sShotFlashT = fmaxf(0.0f, sShotFlashT - steps * kDt);
 	if (sShotBannerT > 0.0f) sShotBannerT = fmaxf(0.0f, sShotBannerT - steps * kDt);
-	if (sShotFlashArmed) {
-		sShotFlashArmed = false;
-		sShotFlashT = 0.30f;
-	}
-	if (sShotBannerArmed) {
-		sShotBannerArmed = false;
-		sShotBannerT = 3.8f;
-	}
 	if (port::screenshotTriggered()) {
 		char shotPath[384];
 		if (port::nextScreenshotPath(shotPath, sizeof shotPath)) {
 			gfx::requestShot(shotPath);
 			audio::play(SFX_CAMERA);
 			snprintf(sShotBannerPath, sizeof sShotBannerPath, "%s", shotPath);
-			sShotFlashArmed = true;
-			sShotBannerArmed = true;
+			sShotFlashT = 0.30f;
+			sShotBannerT = 3.8f;
 		}
 	}
 #endif
