@@ -196,16 +196,18 @@ static void galFitRect(int srcW, int srcH, float bx, float by, float bw, float b
 	*oy = by + (bh - *oh) * 0.5f;
 }
 
+static constexpr int kGalCols = 3;
+static constexpr float kGalPadX = 10.0f, kGalStartY = 46.0f, kGalCellW = 96.0f, kGalCellH = 62.0f, kGalGapX = 6.0f, kGalGapY = 6.0f;
+
 static int galGridHit(float x, float y) {
-	const float padX = 14.0f, startY = 48.0f, cellW = 142.0f, cellH = 88.0f, gapX = 8.0f, gapY = 8.0f;
 	if (y < 42.0f || y > 228.0f) return -1;
 	for (int i = 0; i < sGalCount; i++) {
-		const int col = i & 1;
-		const int row = i >> 1;
-		const float cx = padX + col * (cellW + gapX);
-		const float cy = startY + row * (cellH + gapY) - sGalScroll;
-		if (cy + cellH < 42.0f || cy > 230.0f) continue;
-		if (x >= cx && x <= cx + cellW && y >= cy && y <= cy + cellH) return i;
+		const int col = i % kGalCols;
+		const int row = i / kGalCols;
+		const float cx = kGalPadX + col * (kGalCellW + kGalGapX);
+		const float cy = kGalStartY + row * (kGalCellH + kGalGapY) - sGalScroll;
+		if (cy + kGalCellH < 42.0f || cy > 230.0f) continue;
+		if (x >= cx && x <= cx + kGalCellW && y >= cy && y <= cy + kGalCellH) return i;
 	}
 	return -1;
 }
@@ -306,7 +308,7 @@ static void drawGalleryTop() {
 	const gallery::Item& it = sGalItems[idx];
 	int iw = 0, ih = 0;
 	void* tex = gallery::getThumb(it.path, &iw, &ih);
-	float px = 26, py = 22, pw = 348, ph = 148;
+	float px = 52, py = 22, pw = 296, ph = 128;
 	gfx::rect(px, py, pw, ph, rgba(16, 12, 10, 220));
 	if (tex) {
 		float dx, dy, dw, dh;
@@ -336,26 +338,25 @@ static void drawGalleryBottom() {
 		return;
 	}
 
-	const float padX = 14.0f, startY = 48.0f, cellW = 142.0f, cellH = 88.0f, gapX = 8.0f, gapY = 8.0f;
 	gfx::setClip(0, 42, 320, 188);
 	for (int i = 0; i < sGalCount; i++) {
-		const int col = i & 1;
-		const int row = i >> 1;
-		const float cx = padX + col * (cellW + gapX);
-		const float cy = startY + row * (cellH + gapY) - sGalScroll;
-		if (cy + cellH < 40.0f || cy > 234.0f) continue;
+		const int col = i % kGalCols;
+		const int row = i / kGalCols;
+		const float cx = kGalPadX + col * (kGalCellW + kGalGapX);
+		const float cy = kGalStartY + row * (kGalCellH + kGalGapY) - sGalScroll;
+		if (cy + kGalCellH < 40.0f || cy > 234.0f) continue;
 		const bool sel = sGalSel[i];
 		const bool foc = (i == sGalFocus);
-		gfx::rect(cx - 2, cy - 2, cellW + 4, cellH + 4, sel ? COL_ACCENT : (foc ? rgba(255, 220, 140, 120) : rgba(0, 0, 0, 110)));
-		gfx::rect(cx, cy, cellW, cellH, rgba(28, 22, 18, 240));
+		gfx::rect(cx - 1.5f, cy - 1.5f, kGalCellW + 3, kGalCellH + 3, sel ? COL_ACCENT : (foc ? rgba(255, 220, 140, 120) : rgba(0, 0, 0, 110)));
+		gfx::rect(cx, cy, kGalCellW, kGalCellH, rgba(28, 22, 18, 240));
 		int iw = 0, ih = 0;
 		void* tex = gallery::getThumb(sGalItems[i].path, &iw, &ih);
 		if (tex) {
 			float dx, dy, dw, dh;
-			galFitRect(iw, ih, cx + 3, cy + 3, cellW - 6, cellH - 22, &dx, &dy, &dw, &dh);
+			galFitRect(iw, ih, cx + 3, cy + 3, kGalCellW - 6, kGalCellH - 18, &dx, &dy, &dw, &dh);
 			gfx::drawExternal(tex, dx, dy, dw, dh);
 		}
-		fitText(sGalItems[i].name, cx + cellW * 0.5f, cy + cellH - 16, 0.28f, cellW - 8, sel ? COL_ACCENT : COL_CREAM, ALIGN_CENTER);
+		fitText(sGalItems[i].name, cx + kGalCellW * 0.5f, cy + kGalCellH - 13, 0.23f, kGalCellW - 6, sel ? COL_ACCENT : COL_CREAM, ALIGN_CENTER);
 	}
 	gfx::clearClip();
 	if (sGalRenaming) {
@@ -626,8 +627,8 @@ static void updateGallery(const Input& in, bool wasTouching) {
 		goTo(SCREEN_RECORDS, -1);
 		return;
 	}
-	const int rows = (sGalCount + 1) / 2;
-	const float maxScroll = fmaxf(0.0f, rows * 96.0f - 172.0f);
+	const int rows = (sGalCount + kGalCols - 1) / kGalCols;
+	const float maxScroll = fmaxf(0.0f, rows * (kGalCellH + kGalGapY) - 180.0f);
 	if (in.wheel != 0) sGalScroll = clampf(sGalScroll - in.wheel * 34.0f, 0.0f, maxScroll);
 	if (in.down & KEY_LEFT && sGalCount > 0) {
 		sGalFocus = (sGalFocus - 1 + sGalCount) % sGalCount;
@@ -638,11 +639,11 @@ static void updateGallery(const Input& in, bool wasTouching) {
 		galApplySelect(sGalFocus, false, false);
 	}
 	if (in.down & KEY_UP && sGalCount > 0) {
-		sGalFocus = (sGalFocus - 2 + sGalCount) % sGalCount;
+		sGalFocus = (sGalFocus - kGalCols + sGalCount) % sGalCount;
 		galApplySelect(sGalFocus, false, false);
 	}
 	if (in.down & KEY_DOWN && sGalCount > 0) {
-		sGalFocus = (sGalFocus + 2) % sGalCount;
+		sGalFocus = (sGalFocus + kGalCols) % sGalCount;
 		galApplySelect(sGalFocus, false, false);
 	}
 	if ((in.down & KEY_A) && sGalCount > 0) galOpenViewer(sGalFocus);

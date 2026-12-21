@@ -99,7 +99,7 @@ bool running() {
 	return sRunning;
 }
 
-static char sTyped[32];
+static char sTyped[128];
 static int sTypeMax, sTypeResult;
 static bool sTyping, sTypeNumeric;
 void textStart(const char* current, int maxLen, bool numericOnly, const char* hint) {
@@ -460,6 +460,7 @@ int main(int, char**) {
 						if (e.key.key == SDLK_EQUALS || e.key.key == SDLK_KP_PLUS) in.editorCmd |= 8;
 						if (e.key.key == SDLK_MINUS || e.key.key == SDLK_KP_MINUS) in.editorCmd |= 16;
 						if (e.key.key == SDLK_ESCAPE && !e.key.repeat) in.editorCmd |= 32;
+						if ((e.key.key == SDLK_DELETE || e.key.key == SDLK_BACKSPACE) && !e.key.repeat) in.editorCmd |= 64;
 					}
 #endif
 					if (e.key.key == SDLK_R && !port::sTyping) {

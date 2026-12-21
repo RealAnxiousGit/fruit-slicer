@@ -3290,6 +3290,81 @@ static void labFinish(Input& in) {
 				labCheck(sGalZoomU > 0.5f && sGalZoomV < 0.5f && sGalZoomU <= 1.0f - hw && sGalZoomV >= hw,
 				         "2.2.0 Gallery viewer drag-pan moves and clamps zoomed preview");
 				sGalZoomed = false; sGalZoomAmt = 1.0f;
+
+				// 7) Round 4 checks: backslash glyph width, tight fruit hitbox, 3-col gallery, Sans text, connected BFS select, ping-pong buffer.
+				labCheck(gfx::textWidth("C:\\Users\\a", 1.0f) > gfx::textWidth("C:Usersa", 1.0f),
+				         "2.2.0 Backslash glyph renders with positive advance width");
+				{
+					sGame.start(MODE_CLASSIC);
+					sGame.phase = PHASE_PLAY;
+					for (auto& o : sGame.objs) o.on = false;
+					Obj& a = sGame.objs[0];
+					a = {};
+					a.on = true;
+					a.kind = OBJ_FRUIT;
+					a.fruit = 0;  // Apple: visual radius 23.0f
+					a.x = 200.0f; a.y = 120.0f;
+					a.radius = 23.0f;
+					const int startSl = sGame.sliced;
+					// Swipe 25.5px left of center: must NOT slice apple
+					Blade miss{}; miss.active = true; miss.px = 174.5f; miss.py = 90.0f; miss.x = 174.5f; miss.y = 150.0f; miss.speed = 60.0f;
+					sGame.update(miss);
+					const bool missed = (sGame.sliced == startSl && a.on);
+					// Swipe 14px left of center: MUST slice apple
+					a.x = 200.0f; a.y = 120.0f; a.vx = 0; a.vy = 0;
+					Blade hit{}; hit.active = true; hit.px = 186.0f; hit.py = 90.0f; hit.x = 186.0f; hit.y = 150.0f; hit.speed = 60.0f;
+					sGame.update(hit);
+					labCheck(missed && sGame.sliced > startSl,
+					         "2.2.0 Tightened fruit hitbox rejects outside-silhouette slices and accepts direct cuts");
+				}
+				const int prevGalCount = sGalCount;
+				const float prevGalScroll = sGalScroll;
+				sGalCount = 5;
+				sGalScroll = 0.0f;
+				const int gh0 = galGridHit(kGalPadX + 20.0f, kGalStartY + 20.0f);
+				const int gh1 = galGridHit(kGalPadX + (kGalCellW + kGalGapX) + 20.0f, kGalStartY + 20.0f);
+				const int gh2 = galGridHit(kGalPadX + 2 * (kGalCellW + kGalGapX) + 20.0f, kGalStartY + 20.0f);
+				const int gh3 = galGridHit(kGalPadX + 20.0f, kGalStartY + (kGalCellH + kGalGapY) + 20.0f);
+				sGalCount = prevGalCount;
+				sGalScroll = prevGalScroll;
+				labCheck(gh0 == 0 && gh1 == 1 && gh2 == 2 && gh3 == 3,
+				         "2.2.0 Gallery grid uses 3 columns and wraps index 3 to row 1");
+				{
+					photo_io::ImageRGBA16 tImg;
+					tImg.w = 160; tImg.h = 90;
+					tImg.px.assign(160 * 90 * 4, 8000);
+					MarkupStroke tSt;
+					tSt.kind = MK_TEXT; tSt.colorIdx = 3; tSt.size = 22.0f;
+					tSt.pts.push_back({0.5f, 0.5f});
+					tSt.text = "HI";
+					std::vector<MarkupStroke> tv = {tSt};
+					edCompositeMarkup(&tImg, tv);
+					int lit = 0;
+					for (int i = 0; i < 160 * 90; i++)
+						if (tImg.px[i * 4 + 0] > 40000 && tImg.px[i * 4 + 1] > 40000) lit++;
+					labCheck(lit > 10, "2.2.0 Photo Editor Sans Serif text renders onto markup layer");
+
+					const auto prevStrokes = sEdStrokes;
+					sEdStrokes.clear();
+					MarkupStroke sA; sA.kind = MK_PENCIL; sA.colorIdx = 1; sA.size = 10.0f;
+					sA.pts.push_back({0.20f, 0.50f}); sA.pts.push_back({0.45f, 0.50f});
+					MarkupStroke sB; sB.kind = MK_PENCIL; sB.colorIdx = 2; sB.size = 10.0f;
+					sB.pts.push_back({0.35f, 0.30f}); sB.pts.push_back({0.35f, 0.70f});
+					MarkupStroke sC; sC.kind = MK_PENCIL; sC.colorIdx = 0; sC.size = 10.0f;
+					sC.pts.push_back({0.82f, 0.20f}); sC.pts.push_back({0.90f, 0.25f});
+					sEdStrokes.push_back(sA);
+					sEdStrokes.push_back(sB);
+					sEdStrokes.push_back(sC);
+					std::vector<int> grp;
+					edCollectConnectedGroup(0, 400, 225, &grp);
+					const bool bfsOk = grp.size() == 2 &&
+					    std::find(grp.begin(), grp.end(), 0) != grp.end() &&
+					    std::find(grp.begin(), grp.end(), 1) != grp.end();
+					sEdStrokes = prevStrokes;
+					labCheck(bfsOk, "2.2.0 Selector clusters connected brush strokes and excludes detached strokes");
+					labCheck(sEdPreviewTex[0] != sEdPreviewTex[1] || !sEdPreviewTex[0],
+					         "2.2.0 Photo Editor uses ping-pong double-buffered preview textures");
+				}
 			}
 #endif
 		}

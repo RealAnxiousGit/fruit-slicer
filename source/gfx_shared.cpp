@@ -79,7 +79,7 @@ int fontLetterCount() { return FONT_FILL; }
 
 float textWidth(const char* s, float scale) {
 	float w = 0;
-	for (; *s; s++) w += kFontAdvance[glyphSlot(*s)];
+	for (; *s; s++) w += kFontAdvance[*s == '\\' ? ('/' - 32) : glyphSlot(*s)];
 	return w * scale * gTextBoost;
 }
 
@@ -87,6 +87,14 @@ float textWidth(const char* s, float scale) {
 static void textRun(const char* s, float x, float y, float scale, u32 color, int fill = 0) {
 	const float cell = FONT_CELL * scale;
 	for (; *s; s++) {
+		if (*s == '\\') {
+			const int slot = '/' - 32;
+			const float adv = kFontAdvance[slot] * scale;
+			const int g = kFontIndex[slot];
+			if (g >= 0) imagePart(SHEET_FONT, g + fill, x + (adv - cell) * 0.5f, y, cell, cell, 1.0f, 0.0f, 0.0f, 1.0f, color);
+			x += adv;
+			continue;
+		}
 		int slot = glyphSlot(*s);
 		float adv = kFontAdvance[slot] * scale;
 		int g = kFontIndex[slot];
@@ -191,6 +199,14 @@ void contrastSign(int idx, float x, float y, float w, float h, u32 color) {
 
 namespace gfx {
 void glyph(char c, float x, float y, float sx, float sy, u32 color, bool fill) {
+	if (c == '\\') {
+		const int g = kFontIndex['/' - 32];
+		if (g < 0) return;
+		sx *= gTextBoost;
+		sy *= gTextBoost;
+		imagePart(SHEET_FONT, g + (fill ? FONT_FILL : 0), x - FONT_CELL * sx * 0.5f, y, FONT_CELL * sx, FONT_CELL * sy, 1.0f, 0.0f, 0.0f, 1.0f, color);
+		return;
+	}
 	const int g = kFontIndex[glyphSlot(c)];
 	if (g < 0) return;
 	sx *= gTextBoost;
@@ -198,5 +214,5 @@ void glyph(char c, float x, float y, float sx, float sy, u32 color, bool fill) {
 	image(SHEET_FONT, g + (fill ? FONT_FILL : 0), x - FONT_CELL * sx * 0.5f, y, FONT_CELL * sx, FONT_CELL * sy, color);
 }
 
-float glyphWidth(char c, float scale) { return kFontAdvance[glyphSlot(c)] * scale * gTextBoost; }
+float glyphWidth(char c, float scale) { return kFontAdvance[c == '\\' ? ('/' - 32) : glyphSlot(c)] * scale * gTextBoost; }
 }  // namespace gfx

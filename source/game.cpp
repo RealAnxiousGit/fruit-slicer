@@ -84,10 +84,10 @@ static constexpr int kFruitKinds = sizeof(kFruit) / sizeof(kFruit[0]);
 static_assert(kFruitKinds <= kMaxFruitKinds, "the Fruit Journal needs a count for every fruit");
 static_assert(kFruitKinds == progress::kNamedFruit, "every fruit needs a name in progress.cpp");
 
-// Outer visual half-extent in field pixels across both 2D stickers and 3D models.
+// Tight visual body radii in field pixels matching actual 3D/2D fruit silhouettes.
 static const float kFruitHitRadius[kFruitKinds] = {
-    28.0f, 26.0f, 29.0f, 28.0f, 26.0f, 28.0f, 25.0f, 27.0f, 27.0f, 32.0f, 25.0f,
-    32.0f, 30.0f, 32.0f, 28.0f, 29.0f, 31.0f, 18.0f, 28.0f, 27.0f, 32.0f, 32.0f, 29.0f, 31.0f,
+    23.0f, 22.5f, 23.0f, 22.0f, 22.0f, 25.5f, 21.8f, 19.8f, 22.5f, 28.2f, 22.0f,
+    24.5f, 21.5f, 20.0f, 21.5f, 22.0f, 22.5f, 12.2f, 22.8f, 21.5f, 21.5f, 23.0f, 22.0f, 23.5f,
 };
 static inline float fruitHitRadius(int fruit) {
 	return (fruit >= 0 && fruit < kFruitKinds) ? kFruitHitRadius[fruit] : 27.0f;
@@ -383,7 +383,7 @@ void Game::launch(const Pending& p) {
 		o.ry = gRng.range(0, 6.28f);
 		o.rxv = gRng.range(-1.6f, 1.6f);
 		o.ryv = gRng.range(-2.4f, 2.4f);
-		o.radius = p.kind == OBJ_BOMB ? 19 : (p.kind == OBJ_COIN ? 18 : (p.kind == OBJ_GOLD ? 26.0f : fruitHitRadius(o.fruit)) * fruitSize());
+		o.radius = p.kind == OBJ_BOMB ? 19 : (p.kind == OBJ_COIN ? 17.5f : (p.kind == OBJ_GOLD ? 22.5f : fruitHitRadius(o.fruit)) * fruitSize());
 		if (p.kind == OBJ_COIN) {
 			o.rotv = (p.vx >= 0 ? 1.0f : -1.0f) * gRng.range(6.5f, 8.5f);  // end over end, as a flipped coin
 			audio::play(SFX_COIN, 0.75f, fieldPan(p.x), gRng.range(0.96f, 1.06f));
@@ -1085,7 +1085,7 @@ void Game::addHalves(const Obj& o, const FruitDef& def, const Blade& blade, floa
 					g.ry = o.ry;
 					g.rxv = o.rxv;
 					g.ryv = o.ryv;
-					g.radius = fmaxf(15.0f * fruitSize(), o.radius * (o.cutGen == 0 ? 0.90f : 0.68f));
+					g.radius = fmaxf(13.5f * fruitSize(), o.radius * (o.cutGen == 0 ? 0.90f : 0.68f));
 					g.hits = 1;
 					g.hitCooldown = 0.14f;
 					g.loose = true;

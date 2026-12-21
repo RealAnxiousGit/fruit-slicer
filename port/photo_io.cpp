@@ -1315,7 +1315,18 @@ void* createPreviewTex(int w, int h) {
 
 void updatePreviewTex(void* tex, const uint8_t* rgba, int w, int h) {
 	if (!tex || !rgba || w <= 0 || h <= 0) return;
-	SDL_UpdateTexture((SDL_Texture*)tex, nullptr, rgba, w * 4);
+	SDL_Texture* t = (SDL_Texture*)tex;
+	void* pixels = nullptr;
+	int pitch = 0;
+	if (SDL_LockTexture(t, nullptr, &pixels, &pitch) && pixels) {
+		const int rowBytes = w * 4;
+		for (int y = 0; y < h; y++) {
+			memcpy((uint8_t*)pixels + (size_t)y * pitch, rgba + (size_t)y * rowBytes, rowBytes);
+		}
+		SDL_UnlockTexture(t);
+	} else {
+		SDL_UpdateTexture(t, nullptr, rgba, w * 4);
+	}
 }
 
 void destroyPreviewTex(void* tex) {
