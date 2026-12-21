@@ -3134,6 +3134,95 @@ static void labFinish(Input& in) {
 			labCheck(kRecordsCount == 6, "2.2.0 Records menu hides Gallery tile on non-desktop ports");
 #endif
 		}
+		// 2.2.0 Milestone D verification: Photo Editor transforms, markup isolation, HDR 16-bit PNG lock, JPEG/WEBP round-trip & compression.
+		{
+#if PORT_GALLERY
+			// Build a 64x48 gradient test image with rich detail for compression & grading checks.
+			photo_io::ImageRGBA16 src;
+			src.w = 64; src.h = 48;
+			src.px.resize((size_t)src.w * (size_t)src.h * 4);
+			for (int y = 0; y < src.h; y++) {
+				for (int x = 0; x < src.w; x++) {
+					uint16_t* p = src.px.data() + ((size_t)y * src.w + x) * 4;
+					p[0] = (uint16_t)((x * 65535) / 63);
+					p[1] = (uint16_t)((y * 65535) / 47);
+					p[2] = (uint16_t)(((x * 17 + y * 29) & 63) * 1040);
+					p[3] = 65535;
+				}
+			}
+			// 1) Color correction & filter modify pixels, identity params leave them unchanged.
+			photo_io::ImageRGBA16 graded = src;
+			PhotoParams idP{};
+			edApplyColorGrading(&graded, idP);
+			bool idExact = (graded.px == src.px);
+			PhotoParams bwP{}; bwP.filterId = 1; bwP.sliders[1] = 40.0f; bwP.sliders[9] = 25.0f;
+			edApplyColorGrading(&graded, bwP);
+			labCheck(idExact && graded.px != src.px, "2.2.0 Photo Editor color grading identity & B&W/contrast/exposure modify pixels");
+			// 2) Markup erase removes stroke pixels while leaving underlying image untouched.
+			photo_io::ImageRGBA16 mk = src;
+			std::vector<MarkupStroke> strokes;
+			MarkupStroke drawS; drawS.kind = MK_PENCIL; drawS.colorIdx = 1; drawS.size = 18.0f; drawS.pts.push_back({0.5f, 0.5f});
+			MarkupStroke eraseS; eraseS.kind = MK_ERASER; eraseS.size = 30.0f; eraseS.pts.push_back({0.5f, 0.5f});
+			strokes.push_back(drawS);
+			edCompositeMarkup(&mk, strokes);
+			const bool drewOnLayer = (mk.px != src.px);
+			mk = src;
+			strokes.push_back(eraseS);
+			edCompositeMarkup(&mk, strokes);
+			labCheck(drewOnLayer && mk.px == src.px, "2.2.0 Photo Editor markup eraser leaves underlying image intact");
+			// 3) Crop bounds + Rotate 90 / Flip H/V.
+			photo_io::ImageRGBA16 rot, cropped;
+			edTransformGeo(src, 1, true, false, &rot);
+			edCropImage(rot, 0.25f, 0.25f, 0.75f, 0.75f, &cropped);
+			labCheck(rot.w == src.h && rot.h == src.w && cropped.w == 24 && cropped.h == 32,
+			         "2.2.0 Photo Editor rotate 90 and crop produce exact dimensions");
+			// 4) Export HDR 16-bit locks PNG, emits bit_depth=16 + cICP chunk, and round-trips through loadImage.
+			labCheck(photo_io::effectiveFormat(photo_io::FMT_JPEG, true) == photo_io::FMT_PNG &&
+			         photo_io::effectiveFormat(photo_io::FMT_WEBP, true) == photo_io::FMT_PNG &&
+			         photo_io::effectiveFormat(photo_io::FMT_JPEG, false) == photo_io::FMT_JPEG,
+			         "2.2.0 Photo Editor Export HDR (16-bit) locks format to PNG");
+			std::vector<uint8_t> png16Bytes, png0, png80, jpg0, jpg80, webp0, webp80;
+			photo_io::ExportOpts o16{photo_io::FMT_JPEG, true, 64, 48, 35};
+			const bool p16Ok = photo_io::encodeToMemory(src, o16, &png16Bytes);
+			const bool hasCicp = p16Ok && png16Bytes.size() > 44 && png16Bytes[24] == 16 &&
+			                     memcmp(png16Bytes.data() + 37, "cICP", 4) == 0;
+			char tmp16[600];
+			snprintf(tmp16, sizeof tmp16, "%s/__lab_hdr16.png", gallery::screenshotsDir());
+			const bool saved16 = photo_io::saveImage(tmp16, src, o16);
+			photo_io::ImageRGBA16 reloaded16;
+			const bool load16Ok = saved16 && photo_io::loadImage(tmp16, &reloaded16);
+			gallery::deleteItem(tmp16);
+			labCheck(hasCicp && load16Ok && reloaded16.w == 64 && reloaded16.h == 48 && reloaded16.px == src.px,
+			         "2.2.0 Photo Editor 16-bit HDR PNG includes cICP chunk and round-trips bit-exact");
+			// 5) 8-bit PNG, JPEG, WEBP encode & compression monotonicity.
+			photo_io::encodeToMemory(src, {photo_io::FMT_PNG, false, 64, 48, 0}, &png0);
+			photo_io::encodeToMemory(src, {photo_io::FMT_PNG, false, 64, 48, 80}, &png80);
+			photo_io::encodeToMemory(src, {photo_io::FMT_JPEG, false, 64, 48, 10}, &jpg0);
+			photo_io::encodeToMemory(src, {photo_io::FMT_JPEG, false, 64, 48, 90}, &jpg80);
+			photo_io::encodeToMemory(src, {photo_io::FMT_WEBP, false, 64, 48, 0}, &webp0);
+			photo_io::encodeToMemory(src, {photo_io::FMT_WEBP, false, 64, 48, 80}, &webp80);
+			const bool jpgHdr = jpg0.size() > 4 && jpg0[0] == 0xFF && jpg0[1] == 0xD8 && jpg0[jpg0.size() - 2] == 0xFF && jpg0[jpg0.size() - 1] == 0xD9;
+			const bool webpHdr = webp0.size() > 20 && memcmp(webp0.data(), "RIFF", 4) == 0 && memcmp(webp0.data() + 8, "WEBP", 4) == 0 && memcmp(webp0.data() + 12, "VP8L", 4) == 0;
+			char tmpJ[600], tmpW[600];
+			snprintf(tmpJ, sizeof tmpJ, "%s/__lab_t.jpg", gallery::screenshotsDir());
+			snprintf(tmpW, sizeof tmpW, "%s/__lab_t.webp", gallery::screenshotsDir());
+			const bool jOk = photo_io::saveImage(tmpJ, src, {photo_io::FMT_JPEG, false, 64, 48, 35});
+			const bool wOk = photo_io::saveImage(tmpW, src, {photo_io::FMT_WEBP, false, 64, 48, 0});
+			photo_io::ImageRGBA16 rJ, rW;
+			const bool rjOk = jOk && photo_io::loadImage(tmpJ, &rJ) && rJ.w == 64 && rJ.h == 48;
+			bool rwMatch = wOk && photo_io::loadImage(tmpW, &rW) && rW.w == 64 && rW.h == 48 && rW.px.size() == src.px.size();
+			if (rwMatch) {
+				for (size_t i = 0; i < src.px.size(); i++) {
+					if (((rW.px[i] + 128) / 257) != ((src.px[i] + 128) / 257)) { rwMatch = false; break; }
+				}
+			}
+			const bool rwOk = rwMatch;
+			gallery::deleteItem(tmpJ);
+			gallery::deleteItem(tmpW);
+			labCheck(jpgHdr && webpHdr && rjOk && rwOk && png80.size() < png0.size() && jpg80.size() < jpg0.size() && webp80.size() <= webp0.size(),
+			         "2.2.0 Photo Editor PNG/JPEG/WEBP round-trip and shrink with higher compression");
+#endif
+		}
 		step = 1;
 #if PORT_3DS
 		labSummary();

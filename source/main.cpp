@@ -2673,7 +2673,7 @@ static void topPanel(float x, float y, float w, float h);
 #include "mods_ui.inc"
 #if PORT_GALLERY
 #include "gallery.inc"
-static void openPhotoEditor(const char*) { galToast("Photo Editor coming next"); }
+#include "photo_editor.inc"
 #endif
 
 // Moves dir pages along, wrapping past either end. The old page slides out as the new one comes in.
@@ -7297,6 +7297,9 @@ static void updateFrame(const Input& in, bool wasTouching) {
 		case SCREEN_GALLERY:
 			if (!blocked) updateGallery(in, wasTouching);
 			break;
+		case SCREEN_PHOTO_EDITOR:
+			if (!blocked) updatePhotoEditor(in, wasTouching);
+			break;
 #endif
 		case SCREEN_JOURNAL:
 			if (!blocked) updateJournal(in, wasTouching);
@@ -7916,6 +7919,7 @@ static void drawFrame() {
 	}
 #if PORT_GALLERY
 	drawGalleryOverlay();
+	drawPhotoEditorOverlay();
 #endif
 	if (sFade > 0) gfx::fadeAll(clampf(sFade, 0, 1));
 #if PORT_GALLERY

@@ -208,7 +208,7 @@ static bool galApplyRename(const char* newName) {
 		char firstOut[512] = {};
 		int okCount = 0;
 		for (int k = 0; k < n; k++) {
-			char stem[128];
+			char stem[160];
 			snprintf(stem, sizeof stem, "%s (%d)", newName, k + 1);
 			char outPath[512] = {};
 			if (gallery::renameItem(sGalItems[idxList[k]].path, stem, outPath, sizeof outPath)) {

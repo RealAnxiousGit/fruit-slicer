@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -20,6 +21,7 @@
 #endif
 
 #include "gfx_sdl.h"
+#include "photo_io.h"
 #include "port_api.h"
 
 namespace gallery {
@@ -275,10 +277,24 @@ void* getThumb(const char* fullPath, int* outW, int* outH) {
 		}
 	}
 	SDL_Surface* s = SDL_LoadPNG(fullPath);
-	if (!s) return nullptr;
-	const int w = s->w, h = s->h;
-	SDL_Texture* tex = SDL_CreateTextureFromSurface(gfx::renderer(), s);
-	SDL_DestroySurface(s);
+	SDL_Texture* tex = nullptr;
+	int w = 0, h = 0;
+	if (s) {
+		w = s->w;
+		h = s->h;
+		tex = SDL_CreateTextureFromSurface(gfx::renderer(), s);
+		SDL_DestroySurface(s);
+	} else {
+		photo_io::ImageRGBA16 img;
+		if (!photo_io::loadImage(fullPath, &img)) return nullptr;
+		w = img.w;
+		h = img.h;
+		tex = SDL_CreateTexture(gfx::renderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+		if (!tex) return nullptr;
+		std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4);
+		for (size_t i = 0; i < rgba.size(); i++) rgba[i] = (uint8_t)((img.px[i] + 128) / 257);
+		SDL_UpdateTexture(tex, nullptr, rgba.data(), w * 4);
+	}
 	if (!tex) return nullptr;
 	SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
 	Thumb& slot = sThumbs[sThumbNext % kMaxThumbs];
