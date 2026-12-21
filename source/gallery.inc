@@ -399,12 +399,13 @@ static void drawGalleryOverlay() {
 		gfx::text("Edit", wx + ww - 79, wy + 8, 0.30f, COL_CREAM, ALIGN_CENTER);
 		gfx::sign(sprites_plank_idx, wx + ww - 52, wy + 3, 46, 22, COL_PLANK);
 		gfx::text("Close", wx + ww - 29, wy + 8, 0.30f, COL_CREAM, ALIGN_CENTER);
-		// Left & Right arrows
+		// Left & Right arrows (crisp vector chevrons)
 		if (sGalCount > 1) {
-			gfx::sign(sprites_plank_idx, wx + 6, wy + wh * 0.5f - 20, 24, 40, withAlpha(COL_PLANK, 0.85f));
-			gfx::text("<", wx + 18, wy + wh * 0.5f - 8, 0.48f, COL_CREAM, ALIGN_CENTER);
-			gfx::sign(sprites_plank_idx, wx + ww - 30, wy + wh * 0.5f - 20, 24, 40, withAlpha(COL_PLANK, 0.85f));
-			gfx::text(">", wx + ww - 18, wy + wh * 0.5f - 8, 0.48f, COL_CREAM, ALIGN_CENTER);
+			const float ay = wy + wh * 0.5f;
+			gfx::sign(sprites_plank_idx, wx + 6, ay - 20, 24, 40, withAlpha(COL_PLANK, 0.88f));
+			gfx::tri(wx + 22, ay - 8, COL_CREAM, wx + 13, ay, COL_CREAM, wx + 22, ay + 8, COL_CREAM);
+			gfx::sign(sprites_plank_idx, wx + ww - 30, ay - 20, 24, 40, withAlpha(COL_PLANK, 0.88f));
+			gfx::tri(wx + ww - 22, ay - 8, COL_CREAM, wx + ww - 13, ay, COL_CREAM, wx + ww - 22, ay + 8, COL_CREAM);
 		}
 		gfx::text(sGalZoomed ? "Click image to zoom out" : "Click image to zoom in", wx + ww * 0.5f, wy + wh - 15, 0.25f, COL_DIM, ALIGN_CENTER);
 	}

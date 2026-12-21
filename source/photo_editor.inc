@@ -619,10 +619,16 @@ static void edCanvasRect(float wx, float wy, float ww, float wh, float* cx, floa
 }
 
 static void edSmallBtn(float x, float y, float w, float h, const char* lbl, bool active, bool disabled = false) {
-	const u32 bg = disabled ? rgba(36, 30, 26, 200) : (active ? COL_ACCENT : rgba(58, 42, 30, 240));
-	const u32 fg = disabled ? rgba(130, 120, 110, 180) : (active ? rgba(24, 16, 10, 255) : COL_CREAM);
+	const u32 bg = disabled ? rgba(36, 30, 26, 200) : (active ? rgba(196, 140, 38, 255) : rgba(58, 42, 30, 240));
+	const u32 fg = disabled ? rgba(130, 120, 110, 180) : (active ? WHITE : COL_CREAM);
 	gfx::rect(x, y, w, h, bg);
-	fitText(lbl, x + w * 0.5f, y + h * 0.5f - 4.5f, 0.27f, w - 4, fg, ALIGN_CENTER);
+	if (active && !disabled) {
+		gfx::rect(x, y, w, 1.5f, COL_ACCENT);
+		gfx::rect(x, y + h - 1.5f, w, 1.5f, COL_ACCENT);
+		gfx::rect(x, y, 1.5f, h, COL_ACCENT);
+		gfx::rect(x + w - 1.5f, y, 1.5f, h, COL_ACCENT);
+	}
+	fitText(lbl, x + w * 0.5f, y + h * 0.5f - 4.5f, 0.27f, w - 6, fg, ALIGN_CENTER);
 }
 
 static void drawPhotoEditorOverlay() {
@@ -645,7 +651,7 @@ static void drawPhotoEditorOverlay() {
 	tx += 4;
 	edSmallBtn(tx, wy + 3, 32, 20, "Undo", false, sEdUndo.empty()); tx += 34;
 	edSmallBtn(tx, wy + 3, 32, 20, "Redo", false, sEdRedo.empty()); tx += 34;
-	edSmallBtn(tx, wy + 3, 42, 20, "Orig \\", sEdCompareHeld); tx += 44;
+	edSmallBtn(tx, wy + 3, 42, 20, "Orig", sEdCompareHeld); tx += 44;
 	edSmallBtn(tx, wy + 3, 24, 20, "Fit", sEdZoom <= 1.01f); tx += 26;
 	edSmallBtn(tx, wy + 3, 30, 20, "100%", fabsf(sEdZoom - 2.0f) < 0.05f); tx += 32;
 	edSmallBtn(tx, wy + 3, 36, 20, "Stamp", sEdParams.stampOn); tx += 38;
