@@ -975,7 +975,7 @@ static void drawFruitChoice(const Button& b, const char* label, bool focused, bo
 	} else {
 		if (!cut) drawMenuFruit(fruit, x, y + dy + bob, d, spin);
 		float ts = 0.4f, w = gfx::textWidth(label, ts);
-		if (w > b.w - 6) ts *= (b.w - 6) / w;
+		if (w > b.w - 14) ts *= (b.w - 14) / w;
 		gfx::text(label, x, y + d * 0.5f + 5 + dy, ts, labelCol, ALIGN_CENTER);
 	}
 }
@@ -2050,6 +2050,7 @@ static void rowAction(int index, const Row& r) {
 		port::textStart(sPassNames[sPassTyping], kPassNameLen, false, "Player name");
 		return;
 	}
+#if PORT_3DS
 	if (r.action == ACT_SP_MSG) {
 		audio::click();
 		sPassTyping = -1;
@@ -2064,6 +2065,7 @@ static void rowAction(int index, const Row& r) {
 		audio::play(SFX_GOLD, 0.7f);
 		return;
 	}
+#endif
 	if (r.action == ACT_PASS_START) {
 		audio::click();
 		passBegin();
@@ -5655,6 +5657,11 @@ static void updateHdrCalibrate(const Input& in) {
 	}
 }
 
+static inline bool titleTopPurseShown(Screen screen, bool portrait) {
+	if (screen == SCREEN_TITLE && (PORT_QUIT_BOMB || portrait)) return false;
+	return screen == SCREEN_TITLE || screen == SCREEN_MODES || screen == SCREEN_OPTIONS || screen == SCREEN_JOURNAL || screen == SCREEN_STATS || screen == SCREEN_HOWTO || screen == SCREEN_BEAT;
+}
+
 static void drawTopContent(Screen screen) {
 	char buf[48];
 #if !PORT_3DS
@@ -5766,7 +5773,11 @@ static void drawTopContent(Screen screen) {
 				drawLogo(200, 50, 0.56f);
 				topPanel(40, 118, 320, 108);
 				gfx::setDepth(0.7f);
+#if PORT_3DS
 				gfx::text(sSpTypingMsg ? "StreetPass greeting" : "Type a name", 200, 130, 0.48f, COL_ACCENT, ALIGN_CENTER);
+#else
+				gfx::text("Type a name", 200, 130, 0.48f, COL_ACCENT, ALIGN_CENTER);
+#endif
 				drawTypingWithCursor(typed, 200, 166, sSpTypingMsg ? 0.44f : 0.6f, 272, sSpTypingMsg ? COL_CREAM : passColor(sPassTyping));
 				break;
 			}
@@ -5787,6 +5798,7 @@ static void drawTopContent(Screen screen) {
 				gfx::text(buf, 200, 20 + pOff, 0.5f, COL_CREAM, ALIGN_CENTER);
 				snprintf(buf, sizeof buf, "BEST COMBO %lu", (unsigned long)gSave.bestCombo);
 				gfx::text(buf, 200, 50 + pOff, 0.5f, COL_CREAM, ALIGN_CENTER);
+#if PORT_3DS
 			} else if (kSections[sSection].id == SID_STREETPASS) {
 				topPanel(48, 10, 304, 78);
 				gfx::setDepth(0.7f);
@@ -5795,6 +5807,7 @@ static void drawTopContent(Screen screen) {
 				fitText(gSave.streetPassMsg[0] ? gSave.streetPassMsg : "Hello! :)", 200, 41, 0.42f, 286, COL_ACCENT);
 				snprintf(buf, sizeof buf, "CLASSIC %lu   TAGS %d   WINS %u", (unsigned long)gSave.best[MODE_CLASSIC], streetpass::count(), (unsigned)gSave.spChallengesWon);
 				gfx::text(buf, 200, 64, 0.32f, COL_CREAM, ALIGN_CENTER);
+#endif
 			} else {
 				// No preview for this row: the logo fills the space above the hint, as on the Options screen.
 				gfx::setDepth(1.0f);
@@ -6235,13 +6248,11 @@ static void drawTopContent(Screen screen) {
 			break;
 	}
 	// Every main menu shows the coins saved, top left: the logo leaves it free, and on one screen
-	// it stays well away from the menu's back arrow. On Title with Quit Bomb, keep top-right symmetrical.
-	if (screen == SCREEN_TITLE && PORT_QUIT_BOMB) {
-		if (!gfx::isPortrait()) {
-			gfx::setDepth(0.8f);
-			drawPurse(388, 10, 0.5f, true);
-		}
-	} else if (screen == SCREEN_TITLE || screen == SCREEN_MODES || screen == SCREEN_OPTIONS || screen == SCREEN_JOURNAL || screen == SCREEN_STATS || screen == SCREEN_HOWTO || screen == SCREEN_BEAT) {
+	// it stays well away from the menu's back arrow. On Title with Quit Bomb or portrait, use only the corner purse.
+	if (screen == SCREEN_TITLE && PORT_QUIT_BOMB && !gfx::isPortrait()) {
+		gfx::setDepth(0.8f);
+		drawPurse(388, 10, 0.5f, true);
+	} else if (titleTopPurseShown(screen, gfx::isPortrait())) {
 		gfx::setDepth(0.8f);
 		drawPurse(12, 10, 0.5f, false);
 	}
@@ -6523,6 +6534,7 @@ static void drawBottomContent(Screen screen) {
 #if !PORT_3DS
 			for (int i = kTitleSigns; i < kTitleCount; i++) drawLinkIcon(kTitleButtons[i], i - kTitleSigns, f == i);
 #endif
+#if PORT_3DS
 			if (sSpModal > 0 && screen == sScreen) {
 				static const Button kSpModalBtns[] = {{36, 134, 108, 78, nullptr}, {176, 134, 108, 78, nullptr}};
 				gfx::rect(0, 0, 320, 240, rgba(14, 10, 8, 215));
@@ -6546,6 +6558,7 @@ static void drawBottomContent(Screen screen) {
 					drawSign(kSpModalBtns[1], "Not Now", sSpModalFocus == 1, sPressed == 1, 0.44f, -1, MF_APPLE);
 				}
 			}
+#endif
 			break;
 		}
 		case SCREEN_MODES: {
@@ -6595,7 +6608,11 @@ static void drawBottomContent(Screen screen) {
 					port::textPoll(typed, sizeof typed - 1);
 					gfx::rect(0, 0, 320, 240, rgba(30, 18, 10, 170));
 					gfx::sign(sprites_plank_idx, 20, 60, 280, 146, COL_PLANK);
+#if PORT_3DS
 					gfx::text(sSpTypingMsg ? "StreetPass greeting" : "Type a name", 160, 72, 0.48f, COL_ACCENT, ALIGN_CENTER);
+#else
+					gfx::text("Type a name", 160, 72, 0.48f, COL_ACCENT, ALIGN_CENTER);
+#endif
 					drawTypingWithCursor(typed, 160, 108, sSpTypingMsg ? 0.44f : 0.6f, 256, sSpTypingMsg ? COL_CREAM : passColor(sPassTyping));
 					for (int i = 0; i < 2; i++) drawSign(kNameButtons[i], kNameButtons[i].label, sNameFocus == i, sPressed == i, 0.5f);
 				}

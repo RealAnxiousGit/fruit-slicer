@@ -674,12 +674,14 @@ static void autotestInput(Input& in) {
 	sBotY = t->y + t->vy * kDt * 3;
 	sBotDY = 0;
 	if (PORT_3DS && inRow >= 3 && !bombInRow && sGame.mode == MODE_PRACTICE) {
-		// The three-fruit lesson: a steadier sweep near the top of the throw, which the 3DS touch filter
-		// follows (it takes very long jumps between frames for noise).
-		if (fabsf(t->vy) > 160) return;
-		sBotX = 6;
-		sBotDX = 13;
-		sBotStroke = 24;
+		// The three-fruit lesson: sweep horizontally near the apex so the 3DS touch filter follows cleanly
+		// and all three level fruit stay within the tightened hitboxes across the 14-frame stroke.
+		if (fabsf(t->vy) > 70.0f) return;
+		const float midT = kDt * 7.0f;
+		sBotY = t->y + t->vy * midT + 0.5f * sGame.gravity * midT * midT;
+		sBotX = 64;
+		sBotDX = 14;
+		sBotStroke = 14;
 	} else if (inRow >= 3 && !bombInRow) {
 		// Several fruit level with each other: one long sweep to earn a combo.
 		sBotX = 6;

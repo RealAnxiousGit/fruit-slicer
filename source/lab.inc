@@ -3756,7 +3756,7 @@ static void labFinish(Input& in) {
 				}
 			}
 #endif
-			// Round 6 cross-platform check: Records and 2D menu fruit label clearance
+			// Round 6 cross-platform check: Records and 2D menu fruit label clearance + portrait Title purse
 			{
 				const Button& recBtn = kRecordsButtons[1];
 				float rfx, rfy, rd;
@@ -3770,6 +3770,8 @@ static void labFinish(Input& in) {
 				gSave.artStyle = wasArt;
 				labCheck(recLabelY >= rfy + rd * 0.5f + 6.0f && f2LabelY >= f2y + f2d * 0.5f + 4.5f,
 				         "2.2.0 Round 6 Records and 2D Stickers menu labels have clean vertical clearance below fruits");
+				labCheck(!titleTopPurseShown(SCREEN_TITLE, true) && titleTopPurseShown(SCREEN_OPTIONS, true),
+				         "2.2.0 Portrait Title hides duplicate top-left purse while other menus keep it");
 			}
 			// Round 5 cross-platform checks: Settings size, Spatial Audio panning & HDR paper/peak math
 			{

@@ -2840,12 +2840,12 @@ void Game::drawHud() const {
 	const float u = uiScale();
 	const float narrow = clampf((kFieldW - 12.0f) / 390.0f, 0.62f, 1.0f);
 	const float hu = u * narrow;
-	const float right = kFieldW - (narrow < 0.85f ? 14.0f : 22.0f);  // clear of the sign's screws
+	const float right = kFieldW - 20.0f;  // clear of the sign's screws on narrow portrait screens too
 	gfx::sign(sprites_plank_idx, 2, 1, kFieldW - 4, 34 * hu, COL_PLANK);
 
 	float pulse = 1.0f + clampf(scorePulse, 0, 1) * 0.16f;
 	snprintf(buf, sizeof buf, "%lu", (unsigned long)score);
-	const float sx = narrow < 0.85f ? 14.0f : 20.0f;
+	const float sx = 20.0f;
 	gfx::text(buf, sx, 5 * hu - (pulse - 1) * 10, 0.58f * hu * pulse, feverT > 0 ? cycleColor(elapsed * 0.6f) : COL_ACCENT);
 	const float px = sx + gfx::textWidth(buf, 0.58f * hu) + 8 * hu;
 
