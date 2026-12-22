@@ -271,7 +271,7 @@ struct Input {
 	bool rightDown, ctrlHeld, shiftHeld;  // desktop Gallery/Photo Editor context menu & multi-select
 	int rx, ry;
 	bool middleHeld, spaceHeld;           // desktop Photo Editor pan
-	u8 editorCmd;                         // 1=undo, 2=redo, 4=compareHeld, 8=zoomIn, 16=zoomOut, 32=esc
+	u8 editorCmd;                         // 1=undo, 2=redo, 4=compareHeld, 8=zoomIn, 16=zoomOut, 32=esc, 64=del, 128=selectAll
 };
 
 // Sound pans with position on the field, normalized to actual playfield width and capped per Spatial Audio setting.

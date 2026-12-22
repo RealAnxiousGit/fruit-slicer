@@ -301,7 +301,7 @@ static void drawGalleryTop() {
 	topPanel(14, 10, 372, 220);
 	if (sGalCount <= 0) {
 		gfx::text("No screenshots yet", 200, 96, 0.56f, COL_ACCENT, ALIGN_CENTER);
-		drawWrappedText("Press F2 anywhere to capture screenshots to Pictures/Fruit Slicer/Screenshots.", 200, 130, 0.34f, 320, 14.0f, COL_CREAM, ALIGN_CENTER);
+		drawWrappedText("Press F2 to take screenshots.", 200, 130, 0.34f, 320, 14.0f, COL_CREAM, ALIGN_CENTER);
 		return;
 	}
 	const int idx = sGalFocus >= 0 && sGalFocus < sGalCount ? sGalFocus : 0;
@@ -322,7 +322,7 @@ static void drawGalleryTop() {
 	if (iw > 0 && ih > 0) snprintf(meta, sizeof meta, "%dx%d  |  %s%s", iw, ih, szBuf, selN > 1 ? "  |  Multi-selected" : "");
 	else snprintf(meta, sizeof meta, "%s", szBuf);
 	gfx::text(meta, 200, 196, 0.31f, COL_CREAM, ALIGN_CENTER);
-	gfx::text("Click: View   Ctrl/Shift: Select   Right-click: Menu", 200, 211, 0.27f, COL_DIM, ALIGN_CENTER);
+	gfx::text("Click: View  |  Right-click: Menu", 200, 211, 0.27f, COL_DIM, ALIGN_CENTER);
 }
 
 static void drawGalleryBottom() {
@@ -421,7 +421,7 @@ static void drawGalleryOverlay() {
 			gfx::sign(sprites_plank_idx, wx + ww - 30, ay - 20, 24, 40, withAlpha(COL_PLANK, 0.88f));
 			gfx::tri(wx + ww - 22, ay - 8, COL_CREAM, wx + ww - 13, ay, COL_CREAM, wx + ww - 22, ay + 8, COL_CREAM);
 		}
-		gfx::text(sGalZoomed ? "Drag to pan   |   Click to zoom out" : "Click image to zoom in", wx + ww * 0.5f, wy + wh - 15, 0.25f, COL_DIM, ALIGN_CENTER);
+		gfx::text(sGalZoomed ? "Drag to pan  |  Click to reset" : "Click to zoom", wx + ww * 0.5f, wy + wh - 15, 0.25f, COL_DIM, ALIGN_CENTER);
 	}
 
 	if (sGalMenuOpen) {

@@ -25,7 +25,7 @@ static void drawRecords() {
 	for (int i = 1; i < kRecordsCount; i++) {
 		const Button& b = kRecordsButtons[i];
 		float fx, fy, d;
-		fruitSpot(b, &fx, &fy, &d);
+		recordsFruitSpot(b, &fx, &fy, &d);
 		const float dy = (sPressed == i) ? 2.0f : 0.0f;
 		const float hi = highlightFade(b.x, b.y, b.w, b.h, f == i);
 		const u32 labelCol = lerpColor(COL_CREAM, COL_ACCENT, hi);
@@ -33,24 +33,24 @@ static void drawRecords() {
 			gfx::sprite(SHEET_SPRITES, sprites_ring_idx, fx, fy + dy, d / 34.0f, d / 34.0f, 0, withAlpha(COL_ACCENT, 0.9f * hi));
 		const float bob = (hi > 0.25f && !gSave.calmFx) ? sinf(sTime * 4.0f) * 1.5f * hi : 0.0f;
 		if (!isCut(b)) drawMenuFruit(fruitFor(b.label), fx, fy + dy + bob, d, sTime * 0.8f + b.x * 0.05f);
-		fitText(b.label, fx, fy + d * 0.42f + dy, 0.42f, 100.0f, labelCol, ALIGN_CENTER);
+		fitText(b.label, fx, fy + d * 0.5f + 7.0f + dy, 0.40f, 86.0f, labelCol, ALIGN_CENTER);
 	}
 }
 
 static const char* recordsHint(int f) {
 	static const char* const kRecHints[kRecordsCount] = {
-		"Back to the title",
-		"Boards, skins, trails, blades and oscilloscope.",
-		"Listen to unlocked tracks and view waveforms.",
-		"Track milestones and earn bonus coins.",
-		"Every fruit and boss you have sliced.",
+		"Back to title.",
+		"Boards, skins, trails and blades.",
+		"Music player and waveforms.",
+		"Milestones and bonus coins.",
+		"Sliced fruit and boss log.",
 #if PORT_3DS
-		"Personal records, StreetPass and Global Top 100.",
+		"Scores, StreetPass and Top 100.",
 #else
-		"Personal records and Global Top 100.",
+		"Scores and Global Top 100.",
 #endif
 #if PORT_GALLERY
-		"Browse, zoom, edit and export F2 screenshots.",
+		"View, edit and export screenshots.",
 #endif
 	};
 	return kRecHints[f >= 0 && f < kRecordsCount ? f : 0];

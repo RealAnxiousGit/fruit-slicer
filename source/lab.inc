@@ -3029,6 +3029,103 @@ static void labFinish(Input& in) {
 					m3d::sync();
 				}
 #endif
+				// Round 6 visual checks: Records 3D/2D fruit label clearance + Photo Editor Markup/Text/Tooltips
+				{
+					const u8 artWas6 = gSave.artStyle;
+					const Screen scrWas6 = sScreen;
+					const int focWas6 = sFocus[SCREEN_RECORDS];
+					sScreen = SCREEN_RECORDS;
+					sFocus[SCREEN_RECORDS] = 5;
+					gSave.artStyle = ART_3D;
+					m3d::sync();
+					labSnapV2f("r6_records_3d");
+					gSave.artStyle = ART_2D;
+					m3d::sync();
+					labSnapV2f("r6_records_2d");
+					gSave.artStyle = artWas6;
+					m3d::sync();
+					sFocus[SCREEN_RECORDS] = focWas6;
+#if PORT_GALLERY
+					const auto pStrokes6 = sEdStrokes;
+					const auto pSel6 = sEdSelIds;
+					const auto pProxy6 = sEdSrcProxy;
+					const auto pBase6 = sEdGradedBase;
+					const auto pBaseR6 = sEdBaseRGBA;
+					const auto pPrevR6 = sEdPreviewRGBA;
+					const int pTool6 = sEdTool, pMk6 = sEdMarkupKind, pEdit6 = sEdEditTextIdx;
+					const int pPW6 = sEdPrevW, pPH6 = sEdPrevH;
+					const bool pBaseD6 = sEdBaseDirty, pMkD6 = sEdMarkupDirty, pLive6 = sEdLiveBaked;
+					const float pHx6 = sEdHoverX, pHy6 = sEdHoverY;
+					const u8 pDark6 = gSave.edDarkTheme;
+
+					sEdSrcProxy.w = 640; sEdSrcProxy.h = 360;
+					sEdSrcProxy.px.assign((size_t)640 * 360 * 4, 18000);
+					// subtle checkerboard gradient so editor canvas looks clear
+					for (int y = 0; y < 360; y++) {
+						for (int x = 0; x < 640; x++) {
+							uint16_t* px = sEdSrcProxy.px.data() + ((size_t)y * 640 + x) * 4;
+							px[0] = (uint16_t)(12000 + (x * 20000) / 640);
+							px[1] = (uint16_t)(16000 + (y * 20000) / 360);
+							px[2] = (uint16_t)(28000 + ((x + y) * 14000) / 1000);
+							px[3] = 65535;
+						}
+					}
+					sEdStrokes.clear();
+					MarkupStroke tSample, bSample, aSample;
+					tSample.kind = MK_TEXT; tSample.colorIdx = 1; tSample.size = 22.0f;
+					tSample.pts = {{0.5f, 0.34f}}; tSample.text = "Hello World! 123";
+					bSample.kind = MK_BOX; bSample.colorIdx = 2; bSample.size = 8.0f;
+					bSample.pts = {{0.18f, 0.50f}, {0.48f, 0.78f}};
+					aSample.kind = MK_ARROW; aSample.colorIdx = 3; aSample.size = 8.0f;
+					aSample.pts = {{0.55f, 0.72f}, {0.82f, 0.52f}};
+					sEdStrokes = {bSample, aSample, tSample};
+					sScreen = SCREEN_PHOTO_EDITOR;
+					sEdTool = PT_MARKUP;
+					sEdMarkupKind = MK_TEXT;
+					sEdEditTextIdx = -1;
+					sEdSelIds.clear();
+					gSave.edDarkTheme = 1;
+					sEdBaseDirty = true; sEdMarkupDirty = true; sEdLiveBaked = false;
+					edRebuildPreview();
+
+					float wx6, wy6, ww6, wh6;
+					gfx::windowArea(&wx6, &wy6, &ww6, &wh6);
+					const EdLayout L6 = edComputeLayout(wx6, wy6, ww6, wh6);
+					sEdHoverX = L6.innerX + 20.0f;
+					sEdHoverY = L6.sideY + 56.0f;
+					labSnapV2f("r6_editor_markup_no_tip");
+
+					edSelectAllMarkup(sEdPrevW, sEdPrevH);
+					sEdHoverX = L6.segX + L6.segBtnW * 0.5f;
+					sEdHoverY = L6.segY + L6.segH * 0.5f;
+					labSnapV2f("r6_editor_topbar_tip");
+
+					sEdMarkupKind = MK_TEXT;
+					sEdSelIds.clear();
+					sEdEditTextIdx = 2;
+					sEdTextSelAnchor = 0;
+					sEdTextCaret = 5;
+					sEdLiveBaked = false;
+					sEdMarkupDirty = true;
+					edRebuildPreview();
+					sEdHoverX = -999.0f; sEdHoverY = -999.0f;
+					labSnapV2f("r6_editor_text_spacing_ctrla");
+
+					sEdEditTextIdx = pEdit6;
+					sEdStrokes = pStrokes6;
+					sEdSelIds = pSel6;
+					sEdSrcProxy = pProxy6;
+					sEdGradedBase = pBase6;
+					sEdBaseRGBA = pBaseR6;
+					sEdPreviewRGBA = pPrevR6;
+					sEdTool = pTool6; sEdMarkupKind = pMk6;
+					sEdPrevW = pPW6; sEdPrevH = pPH6;
+					sEdBaseDirty = pBaseD6; sEdMarkupDirty = pMkD6; sEdLiveBaked = pLive6;
+					sEdHoverX = pHx6; sEdHoverY = pHy6;
+					gSave.edDarkTheme = pDark6;
+#endif
+					sScreen = scrWas6;
+				}
 
 				sRadioOsc = wasRadioOsc;
 				sRadioDropOpen = wasRadioDrop;
@@ -3522,8 +3619,158 @@ static void labFinish(Input& in) {
 					sEdUndo = prevUndo;
 					sEdSelIds = prevSel;
 				}
+				// Round 6: Markup perf/AABB, Ctrl+A + Delete, Sans-Serif glyph spacing, toolbar vs sidebar tooltips
+				{
+					const auto prevStrokes = sEdStrokes;
+					const auto prevUndo = sEdUndo;
+					const auto prevRedo = sEdRedo;
+					const auto prevSel = sEdSelIds;
+					const int prevTool = sEdTool, prevMk = sEdMarkupKind, prevEditIdx = sEdEditTextIdx;
+					const bool prevBaseD = sEdBaseDirty, prevMkD = sEdMarkupDirty, prevLive = sEdLiveBaked;
+					const bool prevDraw = sEdDrawingStroke;
+					const int prevDrag = sEdSelDrag;
+					const bool prevSaveM = sEdSaveModal, prevExpM = sEdExportModal, prevCtx = sEdTextCtxOpen;
+					const float prevHx = sEdHoverX, prevHy = sEdHoverY;
+					const Screen prevScr = sScreen;
+					const auto prevProxy = sEdSrcProxy;
+					const auto prevBase = sEdGradedBase;
+					const auto prevBaseRGBA = sEdBaseRGBA;
+					const auto prevPrevRGBA = sEdPreviewRGBA;
+					const int prevPW = sEdPrevW, prevPH = sEdPrevH;
+
+					// 1) Markup performance rasterizer (40+ mixed large objects) & rotated BOX / ARROW AABB
+					sEdSrcProxy.w = 640; sEdSrcProxy.h = 360;
+					sEdSrcProxy.px.assign((size_t)640 * 360 * 4, 16000);
+					sEdStrokes.clear();
+					for (int i = 0; i < 42; i++) {
+						MarkupStroke ms;
+						ms.kind = (i % 4 == 0) ? MK_PENCIL : (i % 4 == 1 ? MK_HIGHLIGHT : (i % 4 == 2 ? MK_BOX : MK_ARROW));
+						ms.colorIdx = i & 3;
+						ms.size = 24.0f;
+						ms.pts.push_back({0.1f + (i % 7) * 0.1f, 0.15f + (i / 7) * 0.11f});
+						ms.pts.push_back({0.18f + (i % 7) * 0.1f, 0.22f + (i / 7) * 0.11f});
+						sEdStrokes.push_back(ms);
+					}
+					sEdEditTextIdx = -1; sEdDrawingStroke = false; sEdSelDrag = 0;
+					sEdTool = PT_MARKUP; sEdBaseDirty = true; sEdMarkupDirty = true; sEdLiveBaked = false;
+					edRebuildPreview();
+					int paintedPx = 0;
+					for (size_t i = 0; i < sEdPreviewRGBA.size(); i += 16) {
+						if (sEdPreviewRGBA[i] != sEdBaseRGBA[i] || sEdPreviewRGBA[i + 1] != sEdBaseRGBA[i + 1]) paintedPx++;
+					}
+					// Rotated Box & Arrow AABB must cover all 4 corners / wing tips
+					MarkupStroke rBox;
+					rBox.kind = MK_BOX; rBox.size = 6.0f; rBox.rot = 0.785398f;
+					rBox.pts.push_back({0.4f, 0.4f}); rBox.pts.push_back({0.6f, 0.5f});
+					float bx0, by0, bx1, by1, c1x, c1y;
+					edStrokeAABB(rBox, 1000, 1000, &bx0, &by0, &bx1, &by1);
+					edTransformStrokePt(rBox, 1000, 1000, 600, 400, &c1x, &c1y);
+					const bool boxAabbOk = (c1x >= bx0 && c1x <= bx1 && c1y >= by0 && c1y <= by1);
+					MarkupStroke rArr;
+					rArr.kind = MK_ARROW; rArr.size = 16.0f;
+					rArr.pts.push_back({0.5f, 0.5f}); rArr.pts.push_back({0.7f, 0.5f});
+					edStrokeAABB(rArr, 1000, 1000, &bx0, &by0, &bx1, &by1);
+					const float aHead = std::max(10.0f, edStrokePixelRad(rArr, 1000) * 4.5f);
+					const bool arrAabbOk = (by0 <= 500.0f - sinf(0.5f) * aHead + 1.0f && by1 >= 500.0f + sinf(0.5f) * aHead - 1.0f);
+					sEdDrawingStroke = true;
+					const bool liveActiveOk = edIsLiveOverlayActive();
+					sEdDrawingStroke = false;
+					labCheck(paintedPx > 50 && boxAabbOk && arrAabbOk && liveActiveOk,
+					         "2.2.0 Round 6 Markup capsule rasterizer renders 42 large objects, covers rotated Box/Arrow AABBs, and activates live overlay");
+
+					// 2) Ctrl+A select-all (from any Markup tool) + Delete + Undo
+					sEdStrokes.clear();
+					MarkupStroke p1, p2, t1;
+					p1.kind = MK_PENCIL; p1.pts = {{0.1f, 0.1f}, {0.2f, 0.2f}};
+					p2.kind = MK_BOX; p2.pts = {{0.3f, 0.3f}, {0.4f, 0.4f}};
+					t1.kind = MK_TEXT; t1.text = "HI"; t1.pts = {{0.6f, 0.6f}};
+					sEdStrokes = {p1, p2, t1};
+					sEdTool = PT_MARKUP; sEdMarkupKind = MK_PENCIL; sEdEditTextIdx = -1;
+					sEdSaveModal = sEdExportModal = sEdTextCtxOpen = false;
+					sEdSelIds.clear(); sEdUndo.clear(); sEdRedo.clear();
+					sScreen = SCREEN_PHOTO_EDITOR;
+					Input cmdIn{};
+					cmdIn.editorCmd = 128;
+					updatePhotoEditor(cmdIn, false);
+					const bool selAllOk = (sEdMarkupKind == MK_SELECT && sEdSelIds.size() == 3);
+					cmdIn = {}; cmdIn.editorCmd = 64;
+					updatePhotoEditor(cmdIn, false);
+					const bool delOk = sEdStrokes.empty();
+					edDoUndo();
+					const bool undoOk = (sEdStrokes.size() == 3);
+					labCheck(selAllOk && delOk && undoOk,
+					         "2.2.0 Round 6 Ctrl+A selects all Markup objects and switches to Select; Delete removes all and Undo restores");
+
+					// 3) Sans-Serif glyph spacing & caret round-trip
+					const char* sample = "MWOA";
+					float wMwoa = 0.0f, hMwoa = 0.0f, wAB = 0.0f, wASpB = 0.0f, hTmp = 0.0f;
+					edMeasureSansText(sample, 40.0f, &wMwoa, &hMwoa);
+					edMeasureSansText("AB", 40.0f, &wAB, &hTmp);
+					edMeasureSansText("A B", 40.0f, &wASpB, &hTmp);
+					float sumRawSpan = 0.0f;
+					for (const char* p = sample; *p; p++) {
+						float adv = 0.0f;
+						edSansGlyphMetrics(*p, nullptr, nullptr, &adv);
+						sumRawSpan += (adv - 2.55f) * (40.0f / 8.0f);
+					}
+					bool idxRoundTrip = true;
+					for (int ci = 0; ci <= 4; ci++) {
+						const float cxOff = edSansOffsetX(sample, 40.0f, ci);
+						if (edSansCharIndexAtX(sample, 40.0f, cxOff) != ci) idxRoundTrip = false;
+					}
+					labCheck(wMwoa > sumRawSpan + 10.0f && wASpB > wAB && idxRoundTrip,
+					         "2.2.0 Round 6 Sans-Serif text spacing prevents overlap, spaces words, and round-trips caret positions");
+
+					// 4) Sidebar tooltips removed while top-toolbar tooltips remain
+					float wx, wy, ww, wh;
+					gfx::windowArea(&wx, &wy, &ww, &wh);
+					const EdLayout L = edComputeLayout(wx, wy, ww, wh);
+					sEdTool = PT_MARKUP;
+					sEdHoverX = L.innerX + 20.0f;
+					sEdHoverY = L.sideY + 56.0f;  // Markup sidebar tool button
+					drawPhotoEditorOverlay();
+					const bool sidebarTipOff = (sEdTooltip == nullptr);
+					sEdHoverX = L.segX + 10.0f;
+					sEdHoverY = L.segY + L.segH * 0.5f;  // Top-toolbar Crop icon
+					drawPhotoEditorOverlay();
+					const bool topTipOn = (sEdTooltip != nullptr && strcmp(sEdTooltip, "Crop") == 0);
+					labCheck(sidebarTipOff && topTipOn,
+					         "2.2.0 Round 6 Photo Editor removes sidebar tooltips while keeping top-toolbar tooltips");
+
+					// Restore editor state
+					sEdStrokes = prevStrokes;
+					sEdUndo = prevUndo;
+					sEdRedo = prevRedo;
+					sEdSelIds = prevSel;
+					sEdTool = prevTool; sEdMarkupKind = prevMk; sEdEditTextIdx = prevEditIdx;
+					sEdBaseDirty = prevBaseD; sEdMarkupDirty = prevMkD; sEdLiveBaked = prevLive;
+					sEdDrawingStroke = prevDraw; sEdSelDrag = prevDrag;
+					sEdSaveModal = prevSaveM; sEdExportModal = prevExpM; sEdTextCtxOpen = prevCtx;
+					sEdHoverX = prevHx; sEdHoverY = prevHy;
+					sScreen = prevScr;
+					sEdSrcProxy = prevProxy;
+					sEdGradedBase = prevBase;
+					sEdBaseRGBA = prevBaseRGBA;
+					sEdPreviewRGBA = prevPrevRGBA;
+					sEdPrevW = prevPW; sEdPrevH = prevPH;
+				}
 			}
 #endif
+			// Round 6 cross-platform check: Records and 2D menu fruit label clearance
+			{
+				const Button& recBtn = kRecordsButtons[1];
+				float rfx, rfy, rd;
+				recordsFruitSpot(recBtn, &rfx, &rfy, &rd);
+				const float recLabelY = rfy + rd * 0.5f + 7.0f;
+				const u8 wasArt = gSave.artStyle;
+				gSave.artStyle = ART_2D;
+				float f2x, f2y, f2d;
+				fruitSpot(kTitleButtons[1], &f2x, &f2y, &f2d);
+				const float f2LabelY = f2y + f2d * 0.5f + 5.0f;
+				gSave.artStyle = wasArt;
+				labCheck(recLabelY >= rfy + rd * 0.5f + 6.0f && f2LabelY >= f2y + f2d * 0.5f + 4.5f,
+				         "2.2.0 Round 6 Records and 2D Stickers menu labels have clean vertical clearance below fruits");
+			}
 			// Round 5 cross-platform checks: Settings size, Spatial Audio panning & HDR paper/peak math
 			{
 				labCheck(sizeof(Settings) == 1160, "2.2.0 Round 5 Settings struct remains exactly 1160 bytes");

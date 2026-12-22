@@ -529,6 +529,10 @@ int main(int, char**) {
 							in.editorCmd |= 2;
 							break;
 						}
+						if (ctrl && e.key.key == SDLK_A && !e.key.repeat) {
+							in.editorCmd |= 128;
+							break;
+						}
 						if (e.key.key == SDLK_EQUALS || e.key.key == SDLK_KP_PLUS) in.editorCmd |= 8;
 						if (e.key.key == SDLK_MINUS || e.key.key == SDLK_KP_MINUS) in.editorCmd |= 16;
 						if (e.key.key == SDLK_ESCAPE && !e.key.repeat) in.editorCmd |= 32;

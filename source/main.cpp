@@ -849,15 +849,24 @@ static bool fruit3D() { return gSave.artStyle == ART_3D && m3d::ready(); }
 
 // A menu choice is a fruit standing where its sign's box is. With 3D Models its name circles it like a
 // ring; with 2D Stickers the name sits underneath, so the fruit sits a little higher.
+static void recordsFruitSpot(const Button& b, float* x, float* y, float* d) {
+	*x = b.x + b.w * 0.5f;
+	*d = 38.0f;
+	*y = b.y + 25.0f;
+}
 static void fruitSpot(const Button& b, float* x, float* y, float* d) {
 	*x = b.x + b.w * 0.5f;
 	if (fruit3D()) {
 		*d = fminf(b.h * 0.62f, 42);
 		*y = b.y + b.h * 0.46f;
 	} else {
-		*d = fminf(b.h - 18, 40);
-		*y = b.y + (b.h - 14) * 0.5f;
+		*d = fminf(b.h - 21.0f, 38.0f);
+		*y = b.y + (b.h - 18.0f) * 0.5f;
 	}
+}
+static void screenFruitSpot(const Button& b, Screen screen, float* x, float* y, float* d) {
+	if (screen == SCREEN_RECORDS) recordsFruitSpot(b, x, y, d);
+	else fruitSpot(b, x, y, d);
 }
 static float fruitSize(const Button& b) {
 	float x, y, d;
@@ -870,11 +879,11 @@ static float fruitSize(const Button& b) {
 static bool menuHit(const Button& b, Screen screen, int x, int y) {
 	if (!b.label || screen == SCREEN_MODES) return hit(b, x, y);
 	float fx, fy, d;
-	fruitSpot(b, &fx, &fy, &d);
+	screenFruitSpot(b, screen, &fx, &fy, &d);
 	const float pad = touchUiActive() ? 12.0f : 8.0f;
 	const float half = d * 0.5f + pad;
 	const float top = fy - d * 0.5f - (touchUiActive() ? 8.0f : 6.0f);
-	const float bottom = fy + d * 0.5f + (fruit3D() ? 14.0f : 18.0f);
+	const float bottom = fy + d * 0.5f + (screen == SCREEN_RECORDS || !fruit3D() ? 20.0f : 14.0f);
 	const bool inFruit = x >= fx - half && x < fx + half && y >= top && y < bottom;
 	const float labelW = gfx::textWidth(b.label, fruit3D() ? 0.44f : 0.40f) * 0.5f + 8.0f;
 	const float lHalf = fminf(b.w * 0.5f - 4.0f, fmaxf(half, labelW));
@@ -967,7 +976,7 @@ static void drawFruitChoice(const Button& b, const char* label, bool focused, bo
 		if (!cut) drawMenuFruit(fruit, x, y + dy + bob, d, spin);
 		float ts = 0.4f, w = gfx::textWidth(label, ts);
 		if (w > b.w - 6) ts *= (b.w - 6) / w;
-		gfx::text(label, x, y + d * 0.5f + 1 + dy, ts, labelCol, ALIGN_CENTER);
+		gfx::text(label, x, y + d * 0.5f + 5 + dy, ts, labelCol, ALIGN_CENTER);
 	}
 }
 
@@ -1217,7 +1226,7 @@ static void startCut(const Button* btns, int i, Screen screen, float ang) {
 #endif
 	} else if (hasFruit) {
 		float d;
-		fruitSpot(b, &sCut.x, &sCut.y, &d);
+		screenFruitSpot(b, screen, &sCut.x, &sCut.y, &d);
 	} else {
 		sCut.x = b.x + b.w * 0.5f;
 		sCut.y = b.y + b.h * 0.5f;
@@ -1557,14 +1566,14 @@ static const char* const kSpatialAudioNames[] = {"Subtle", "Full", "Off"};
 static Row kAudioRows[] = {
 	{ROW_SLIDER, "Sound Effects", &gSave.sfx, 0, 100, nullptr, 0, 100, ACT_NONE, "Slices, combos and bombs.", ""},
 	{ROW_SLIDER, "Music", &gSave.music, 0, 100, nullptr, 0, 100, ACT_NONE, "Menu and game music.", ""},
-	{ROW_SLIDER, "Menu Sounds", &gSave.menuSfx, 0, 100, nullptr, 0, 100, ACT_NONE, "The tap when you press a sign.", ""},
-	{ROW_CHOICE, "Spatial Audio", &gSave.spatialAudio, 0, 2, kSpatialAudioNames, 0, 0, ACT_NONE, "Stereo panning across the playfield.", "Subtle keeps both ears balanced."},
+	{ROW_SLIDER, "Menu Sounds", &gSave.menuSfx, 0, 100, nullptr, 0, 100, ACT_NONE, "Button tap volume.", ""},
+	{ROW_CHOICE, "Spatial Audio", &gSave.spatialAudio, 0, 2, kSpatialAudioNames, 0, 0, ACT_NONE, "Stereo sound panning.", ""},
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
-	{ROW_CHOICE, "Audio Latency", &gSave.audioLatency, 0, 2, kAudioLatencyNames, 0, 0, ACT_NONE, "Low: tighter SFX on 144Hz.", "Safe: prevents crackles on slow CPUs."},
+	{ROW_CHOICE, "Audio Latency", &gSave.audioLatency, 0, 2, kAudioLatencyNames, 0, 0, ACT_NONE, "Low: tighter SFX. Safe: fewer crackles.", ""},
 #endif
-	{ROW_ACTION, "Latency Test", nullptr, 0, 0, nullptr, 0, 0, ACT_LATENCY, "Slice in time with a metronome", "to set Beat Timing for you."},
-	{ROW_SLIDER, "Beat Timing", &gSave.beatLatency, 0, 200, nullptr, 0, 0, ACT_NONE, "Moves the Beat Slice beat. Raise it", "if your slices land late."},
-	{ROW_ACTION, "Reset Audio", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_AUDIO, "Puts these back to their defaults.", ""},
+	{ROW_ACTION, "Latency Test", nullptr, 0, 0, nullptr, 0, 0, ACT_LATENCY, "Sync Beat Timing with a metronome.", ""},
+	{ROW_SLIDER, "Beat Timing", &gSave.beatLatency, 0, 200, nullptr, 0, 0, ACT_NONE, "Adjusts Beat Slice timing offset.", ""},
+	{ROW_ACTION, "Reset Audio", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_AUDIO, "Restore default audio settings.", ""},
 };
 #if PORT_HAS_DISPLAY
 static const char* const kWindowModeNames[] = {"Windowed", "Borderless", "Fullscreen"};
@@ -1583,83 +1592,83 @@ static const char* const kMotionBlurNames[] = {"Off", "Subtle", "Strong"};
 static const Row kVisualRows[] = {
 	{ROW_CHOICE, "Art Style", &gSave.artStyle, 0, 1, kArtNames, 0, 0, ACT_NONE, "3D models or flat stickers.", PORT_ART_HINT},
 #if PORT_3DS
-	{ROW_SLIDER, "3D Depth", &gSave.depth, 0, 100, nullptr, 0, 100, ACT_NONE, "How far things stand out,", "with the console's 3D slider."},
+	{ROW_SLIDER, "3D Depth", &gSave.depth, 0, 100, nullptr, 0, 100, ACT_NONE, "Stereoscopic 3D slider depth.", ""},
 #endif
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB  // a phone fills its screen; a web page sizes the game itself
-	{ROW_CHOICE, "Display Mode", &gSave.windowMode, 0, 2, kWindowModeNames, 0, 0, ACT_NONE, "Borderless fills the screen.", "Fullscreen takes it over."},
-	{ROW_ACTION, "Apply", nullptr, 0, 0, nullptr, 0, 0, ACT_APPLY_DISPLAY, "Tries the mode and resolution.", "Undone in 10 seconds unless kept."},
+	{ROW_CHOICE, "Display Mode", &gSave.windowMode, 0, 2, kWindowModeNames, 0, 0, ACT_NONE, "Windowed, borderless or fullscreen.", ""},
+	{ROW_ACTION, "Apply", nullptr, 0, 0, nullptr, 0, 0, ACT_APPLY_DISPLAY, "Apply display changes (10s revert).", ""},
 #endif
 #if PORT_HAS_DISPLAY
-	{ROW_CHOICE, "Graphics", &gSave.preset, 0, 2, kPresetNames, 0, 0, ACT_NONE, "Sets the Advanced quality rows.", "Custom: your own mix of them."},
-	{ROW_PAGE, "Advanced", nullptr, SID_VISUALS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Resolution, renderer, textures,", "shadows, bloom and more."},
+	{ROW_CHOICE, "Graphics", &gSave.preset, 0, 2, kPresetNames, 0, 0, ACT_NONE, "Overall quality preset.", ""},
+	{ROW_PAGE, "Advanced", nullptr, SID_VISUALS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Display, HDR, FPS and quality.", ""},
 #else
-	{ROW_PAGE, "Advanced", nullptr, SID_VISUALS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Effects, background, detail", "and slice style."},
+	{ROW_PAGE, "Advanced", nullptr, SID_VISUALS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Effects, detail and slice style.", ""},
 #endif
 };
 // Not const: the Resolution row's last choice depends on the screen and the Display Mode.
 static Row kVisualMoreRows[] = {
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
-	{ROW_CHOICE, "Resolution", &port::gResChoice, 0, 0, port::gResNames, 0, 0, ACT_NONE, "Window size, or the screen mode", "in Fullscreen."},
-	{ROW_ACTION, "Apply", nullptr, 0, 0, nullptr, 0, 0, ACT_APPLY_DISPLAY, "Tries the mode and resolution.", "Undone in 10 seconds unless kept."},
-	{ROW_CHOICE, "V-Sync", &gSave.vsync, 0, 1, kOffOn, 0, 0, ACT_NONE, "Syncs to display refresh rate.", "Pair with Display (Hz-3) for VRR."},
-	{ROW_CHOICE, "Max Framerate", &gSave.maxFps, 0, 6, kMaxFpsNames, 0, 0, ACT_NONE, "Caps render rate (works with V-Sync).", "Display (Hz-3) stays in G-Sync/FreeSync."},
-	{ROW_CHOICE, "High Dynamic Range", &gSave.hdrOn, 0, 1, kOffOn, 0, 0, ACT_NONE, "HDR highlights on DirectX/Vulkan.", "Requires HDR enabled in OS settings."},
-	{ROW_ACTION, "Calibrate HDR", nullptr, 0, 0, nullptr, 0, 0, ACT_HDR_CALIBRATE, "Tune Peak Nits, Paper White,", "Blacks and Whites for your monitor."},
+	{ROW_CHOICE, "Resolution", &port::gResChoice, 0, 0, port::gResNames, 0, 0, ACT_NONE, "Window or screen resolution.", ""},
+	{ROW_ACTION, "Apply", nullptr, 0, 0, nullptr, 0, 0, ACT_APPLY_DISPLAY, "Apply display changes (10s revert).", ""},
+	{ROW_CHOICE, "V-Sync", &gSave.vsync, 0, 1, kOffOn, 0, 0, ACT_NONE, "Sync frames to your monitor.", ""},
+	{ROW_CHOICE, "Max Framerate", &gSave.maxFps, 0, 6, kMaxFpsNames, 0, 0, ACT_NONE, "Frame limit. Display (Hz-3) fits VRR.", ""},
+	{ROW_CHOICE, "High Dynamic Range", &gSave.hdrOn, 0, 1, kOffOn, 0, 0, ACT_NONE, "Brighter highlights on HDR displays.", "Requires OS HDR enabled."},
+	{ROW_ACTION, "Calibrate HDR", nullptr, 0, 0, nullptr, 0, 0, ACT_HDR_CALIBRATE, "Adjust HDR brightness and shadows.", ""},
 #endif
-	{ROW_CHOICE, "Motion Blur", &gSave.motionBlur, 0, 2, kMotionBlurNames, 0, 0, ACT_NONE, "Subtle: 60Hz+ smoothing.", "Strong: best below 60Hz."},
-	{ROW_CHOICE, "Performance HUD", &gSave.perfHud, 0, 1, kOffOn, 0, 0, ACT_NONE, "Shows FPS, memory and renderer.", "Replaces the old Select hotkey."},
+	{ROW_CHOICE, "Motion Blur", &gSave.motionBlur, 0, 2, kMotionBlurNames, 0, 0, ACT_NONE, "Smooths motion at lower refresh rates.", ""},
+	{ROW_CHOICE, "Performance HUD", &gSave.perfHud, 0, 1, kOffOn, 0, 0, ACT_NONE, "Shows FPS and memory usage.", ""},
 #if PORT_HAS_DISPLAY && !PORT_WEB  // a browser only has WebGL
-	{ROW_CHOICE, "Renderer", &gSave.renderer, 0, (u8)(kRendererCount - 1), kRendererNames, 0, 0, ACT_NONE, "How the game draws. Takes effect", "the next time the game starts."},
+	{ROW_CHOICE, "Renderer", &gSave.renderer, 0, (u8)(kRendererCount - 1), kRendererNames, 0, 0, ACT_NONE, "Graphics backend (restart required).", ""},
 #endif
 #if PORT_HAS_DISPLAY
-	{ROW_CHOICE, "Textures", &gSave.texQuality, 0, PORT_ULTRA ? 3 : 2, kTextureNames, 0, 0, ACT_NONE, PORT_ULTRA ? "Sharpness of the art. Ultra is" : "Sharpness of the art.", PORT_ULTRA ? "for 4K screens and uses more memory." : "Lower uses less memory."},
+	{ROW_CHOICE, "Textures", &gSave.texQuality, 0, PORT_ULTRA ? 3 : 2, kTextureNames, 0, 0, ACT_NONE, PORT_ULTRA ? "Art sharpness. Ultra is 4K." : "Art sharpness.", ""},
 	{ROW_CHOICE, "Shadows", &gSave.shadowQuality, 0, 2, kShadowNames, 0, 0, ACT_NONE, "Shadows under 3D fruit.", ""},
 	{ROW_CHOICE, "Ambient Occlusion", &gSave.ambientOcc, 0, 1, kOffOn, 0, 0, ACT_NONE, "Shaded undersides on 3D fruit.", ""},
-	{ROW_CHOICE, "Bloom", &gSave.bloom, 0, 2, kBloomNames, 0, 0, ACT_NONE, "Glow around golden fruit", "and the last big fruit."},
-	{ROW_CHOICE, "Render Scale", &gSave.renderScale, 0, 2, kScaleNames, 0, 0, ACT_NONE, "Pixels drawn, against the screen's.", "125% smooths edges; 75% is faster."},
+	{ROW_CHOICE, "Bloom", &gSave.bloom, 0, 2, kBloomNames, 0, 0, ACT_NONE, "Glow on special fruit.", ""},
+	{ROW_CHOICE, "Render Scale", &gSave.renderScale, 0, 2, kScaleNames, 0, 0, ACT_NONE, "Internal rendering resolution.", ""},
 #endif
 #if PORT_3DS
-	{ROW_CHOICE, "Effects", &gSave.effects, 0, 3, kEffectNames, 0, 0, ACT_NONE, "Juice, sparks and rings.", "Lower saves the most speed."},
+	{ROW_CHOICE, "Effects", &gSave.effects, 0, 3, kEffectNames, 0, 0, ACT_NONE, "Juice, sparks and rings.", ""},
 #else
-	{ROW_CHOICE, "Effects", &gSave.effects, 0, 3, kEffectNames, 0, 0, ACT_NONE, "Off, light, regular Simple, or", "Full GPU-accelerated glow & trails."},
+	{ROW_CHOICE, "Effects", &gSave.effects, 0, 3, kEffectNames, 0, 0, ACT_NONE, "Particles, glow and trail detail.", ""},
 #endif
 #if PORT_TWO_SCREENS
-	{ROW_CHOICE, "Background", &gSave.bgDetail, 0, 1, kBgNames, 0, 0, ACT_NONE, "Simple draws fewer scenery layers", "and helps an Old 3DS."},
+	{ROW_CHOICE, "Background", &gSave.bgDetail, 0, 1, kBgNames, 0, 0, ACT_NONE, "Scenery layer detail.", ""},
 #endif
-	{ROW_CHOICE, "3D Detail", &gSave.detail, 0, 1, kDetailNames, 0, 0, ACT_NONE, "Polygons per fruit, 3D style only.", PORT_DETAIL_HINT},
-	{ROW_CHOICE, "Slice Style", &gSave.sliceStyle, 0, 1, kSliceNames, 0, 0, ACT_NONE, "Exact cuts along your swipe.", "Quick uses ready-made halves."},
-	{ROW_CHOICE, "Transitions", &gSave.transitions, 0, 1, kOffOn, 0, 0, ACT_NONE, "Slides between menus.", ""},
-	{ROW_CHOICE, "Seasonal Boards", &gSave.seasonalOff, 0, 1, kOnOff, 0, 0, ACT_NONE, "Pumpkins, snow and spring flowers", "on free boards, by the date."},
+	{ROW_CHOICE, "3D Detail", &gSave.detail, 0, 1, kDetailNames, 0, 0, ACT_NONE, "3D fruit mesh detail.", PORT_DETAIL_HINT},
+	{ROW_CHOICE, "Slice Style", &gSave.sliceStyle, 0, 1, kSliceNames, 0, 0, ACT_NONE, "Exact swipe cuts or preset halves.", ""},
+	{ROW_CHOICE, "Transitions", &gSave.transitions, 0, 1, kOffOn, 0, 0, ACT_NONE, "Slide animations between menus.", ""},
+	{ROW_CHOICE, "Seasonal Boards", &gSave.seasonalOff, 0, 1, kOnOff, 0, 0, ACT_NONE, "Seasonal themes on free boards.", ""},
 	{ROW_ACTION, "Reset Visuals", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_VISUALS, PORT_RESET_HINT, ""},
 #if PORT_HAS_DISPLAY
-	{ROW_ACTION, "Reset Display", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_DISPLAY, "Back to the default display.", ""},
+	{ROW_ACTION, "Reset Display", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_DISPLAY, "Restore default display mode.", ""},
 #endif
 };
 static const char* const kStickStyleNames[] = {"Hold", "Flick"};
 static const Row kGameplayRows[] = {
 #if PORT_HAS_SENSITIVITY
-	{ROW_SLIDER, PORT_SENSITIVITY_LABEL, &gSave.stylus, 0, 100, nullptr, 0, 100, ACT_NONE, PORT_SENSITIVITY_HINT, "Lower smooths out a shaky line."},
+	{ROW_SLIDER, PORT_SENSITIVITY_LABEL, &gSave.stylus, 0, 100, nullptr, 0, 100, ACT_NONE, PORT_SENSITIVITY_HINT, ""},
 #endif
-	{ROW_CHOICE, "Difficulty", &gSave.difficulty, 0, DIFF_COUNT - 1, kDifficultyNames, 0, 0, ACT_NONE, "Changes fruit, bombs and how", "fast the Frenzy meter moves."},
+	{ROW_CHOICE, "Difficulty", &gSave.difficulty, 0, DIFF_COUNT - 1, kDifficultyNames, 0, 0, ACT_NONE, "Fruit, bombs and Frenzy pace.", ""},
 	{ROW_SLIDER, "Misses Allowed", &gSave.misses, 1, 5, nullptr, 1, 5, ACT_NONE, "Misses before Classic ends.", ""},
-	{ROW_CHOICE, "Stick Slicing", &gSave.stickStyle, 0, 1, kStickStyleNames, 0, 0, ACT_NONE, PORT_STICK_HINT, "Flick: a fast move slices."},
-	{ROW_SLIDER, "Point Speed", &gSave.stickSpeed, 0, 100, nullptr, 50, 150, ACT_NONE, "How fast the stick moves", "the blade point."},
+	{ROW_CHOICE, "Stick Slicing", &gSave.stickStyle, 0, 1, kStickStyleNames, 0, 0, ACT_NONE, PORT_STICK_HINT, ""},
+	{ROW_SLIDER, "Point Speed", &gSave.stickSpeed, 0, 100, nullptr, 50, 150, ACT_NONE, "Stick cursor speed.", ""},
 #if !PORT_3DS
-	{ROW_CHOICE, "Vibration", &gSave.vibration, 0, 1, kOffOn, 0, 0, ACT_NONE, PORT_VIBRATION_HINT, "on slices, misses and bombs."},
+	{ROW_CHOICE, "Vibration", &gSave.vibration, 0, 1, kOffOn, 0, 0, ACT_NONE, PORT_VIBRATION_HINT, ""},
 #endif
-	{ROW_PAGE, "Advanced", nullptr, SID_GAMEPLAY_MORE, 0, nullptr, 0, 0, ACT_NONE, "Fruit speed, bombs, forgiveness,", "snap assist and resets."},
+	{ROW_PAGE, "Advanced", nullptr, SID_GAMEPLAY_MORE, 0, nullptr, 0, 0, ACT_NONE, "Speed, bombs, forgiveness and resets.", ""},
 };
 static const Row kGameplayMoreRows[] = {
-	{ROW_SLIDER, "Fruit Speed", &gSave.fruitSpeed, 0, 100, nullptr, 70, 130, ACT_NONE, "How fast everything flies.", "100% is normal."},
-	{ROW_SLIDER, "Bomb Amount", &gSave.bombs, 0, 100, nullptr, 0, 200, ACT_NONE, "More or fewer bombs than usual.", "100% is normal."},
-	{ROW_SLIDER, "Slice Forgiveness", &gSave.forgiveness, 0, 100, nullptr, 70, 130, ACT_NONE, "How close a swipe must pass.", "100% is normal."},
-	{ROW_SLIDER, "Frenzy Drain", &gSave.frenzyDrain, 0, 100, nullptr, 40, 160, ACT_NONE, "How fast the meter drops.", "100% is normal."},
-	{ROW_CHOICE, "Snap Assist", &gSave.snapAssist, 0, 1, kOffOn, 0, 0, ACT_NONE, "Bends the point gently toward", "a fruit just ahead of it."},
+	{ROW_SLIDER, "Fruit Speed", &gSave.fruitSpeed, 0, 100, nullptr, 70, 130, ACT_NONE, "Launch speed (100% default).", ""},
+	{ROW_SLIDER, "Bomb Amount", &gSave.bombs, 0, 100, nullptr, 0, 200, ACT_NONE, "Bomb frequency (100% default).", ""},
+	{ROW_SLIDER, "Slice Forgiveness", &gSave.forgiveness, 0, 100, nullptr, 70, 130, ACT_NONE, "Hit margin (100% default).", ""},
+	{ROW_SLIDER, "Frenzy Drain", &gSave.frenzyDrain, 0, 100, nullptr, 40, 160, ACT_NONE, "Meter drain speed.", ""},
+	{ROW_CHOICE, "Snap Assist", &gSave.snapAssist, 0, 1, kOffOn, 0, 0, ACT_NONE, "Guides stick point toward fruit.", ""},
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
-	{ROW_CHOICE, "Raw Mouse Input", &gSave.rawMouse, 0, 1, kOffOn, 0, 0, ACT_NONE, "Bypasses OS pointer scaling", "for consistent 144Hz swipes."},
+	{ROW_CHOICE, "Raw Mouse Input", &gSave.rawMouse, 0, 1, kOffOn, 0, 0, ACT_NONE, "Bypasses OS pointer scaling.", ""},
 #endif
-	{ROW_ACTION, "Reset Gameplay", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_GAMEPLAY, "Puts these back to their defaults.", "Your scores stay."},
-	{ROW_ACTION, "Reset Controls", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_CONTROLS, "Puts these back to their defaults.", ""},
+	{ROW_ACTION, "Reset Gameplay", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_GAMEPLAY, "Restore defaults. Scores stay.", ""},
+	{ROW_ACTION, "Reset Controls", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_CONTROLS, "Restore default controls.", ""},
 };
 #if PORT_3DS
 static const Row kStreetPassRows[] = {
@@ -1671,15 +1680,15 @@ static const Row kStreetPassRows[] = {
 
 static const Row kDataRows[] = {
 #if PORT_3DS
-	{ROW_ACTION, "Speed Test", nullptr, 0, 0, nullptr, 0, 0, ACT_SPEED_TEST, "A 90 second test of this console.", "Results go in 3ds/FruitSlicer/bench.txt"},
+	{ROW_ACTION, "Speed Test", nullptr, 0, 0, nullptr, 0, 0, ACT_SPEED_TEST, "90s console benchmark.", "Saves to 3ds/FruitSlicer/bench.txt"},
 #endif
 #if !PORT_WEB  // the browser version is always the newest one
-	{ROW_CHOICE, "Check for Updates", &gSave.updConsent, 1, 2, kUpdateNames, 0, 0, ACT_NONE, "Looks on GitHub once a day", "for a new version."},
-	{ROW_ACTION, "Check Now", nullptr, 0, 0, nullptr, 0, 0, ACT_CHECK_UPDATES, "Looks on GitHub right away.", ""},
+	{ROW_CHOICE, "Check for Updates", &gSave.updConsent, 1, 2, kUpdateNames, 0, 0, ACT_NONE, "Daily GitHub update check.", ""},
+	{ROW_ACTION, "Check Now", nullptr, 0, 0, nullptr, 0, 0, ACT_CHECK_UPDATES, "Check GitHub now.", ""},
 #endif
-	{ROW_ACTION, "Reset Scores", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_SCORES, "Erases best scores and totals.", "Settings stay."},
-	{ROW_ACTION, "Reset Leaderboard Name", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_LB_NAME, "Clears your online leaderboard name.", "Prompts again on your next score."},
-	{ROW_ACTION, "Reset Everything", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_ALL, "Erases scores and all settings.", ""},
+	{ROW_ACTION, "Reset Scores", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_SCORES, "Erase best scores and totals.", ""},
+	{ROW_ACTION, "Reset Leaderboard Name", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_LB_NAME, "Clear online leaderboard name.", ""},
+	{ROW_ACTION, "Reset Everything", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_ALL, "Erase all scores and settings.", ""},
 };
 
 #ifdef DEV_TOOLS
@@ -1702,22 +1711,22 @@ static const char* const kUiScaleNames[] = {"Auto", "75%", "85%", "100%", "125%"
 static const char* const kColorBlindNames[] = {"Off", "Red-Blind", "Green-Blind", "Blue-Blind"};
 static const char* const kGameSpeedNames[] = {"100%", "85%", "70%"};
 static const Row kAccessRows[] = {
-	{ROW_CHOICE, "UI Scale", &gSave.uiScale, 0, PORT_3DS ? 4 : 5, kUiScaleNames, 0, 0, ACT_NONE, "Auto fits 1080p, 1440p, 4K & phones.", "Gameplay fruit size never changes."},
-	{ROW_CHOICE, "Larger Text", &gSave.largeText, 0, 1, kOffOn, 0, 0, ACT_NONE, "All text one step bigger.", ""},
-	{ROW_CHOICE, "High Contrast", &gSave.highContrast, 0, 1, kOffOn, 0, 0, ACT_NONE, "Dark board, solid signs,", "outlined text and fruit."},
-	{ROW_CHOICE, "Colour-blind Mode", &gSave.colorBlind, 0, 3, kColorBlindNames, 0, 0, ACT_NONE, "Bombs get a spiky dashed ring,", "and warning colours change."},
-	{ROW_CHOICE, "Slice Assist", &gSave.sliceAssist, 0, 1, kOffOn, 0, 0, ACT_NONE, "Shorter swipes count and fruit is", "easier to hit. Bests kept apart."},
-	{ROW_CHOICE, "Sound Captions", &gSave.captions, 0, 1, kOffOn, 0, 0, ACT_NONE, "Words for key sounds:", "bombs, misses, Frenzy and more."},
+	{ROW_CHOICE, "UI Scale", &gSave.uiScale, 0, PORT_3DS ? 4 : 5, kUiScaleNames, 0, 0, ACT_NONE, "Scales menus only.", "Fruit size stays unchanged."},
+	{ROW_CHOICE, "Larger Text", &gSave.largeText, 0, 1, kOffOn, 0, 0, ACT_NONE, "Larger menu text.", ""},
+	{ROW_CHOICE, "High Contrast", &gSave.highContrast, 0, 1, kOffOn, 0, 0, ACT_NONE, "Darker board and stronger outlines.", ""},
+	{ROW_CHOICE, "Colour-blind Mode", &gSave.colorBlind, 0, 3, kColorBlindNames, 0, 0, ACT_NONE, "Distinct bomb rings and colours.", ""},
+	{ROW_CHOICE, "Slice Assist", &gSave.sliceAssist, 0, 1, kOffOn, 0, 0, ACT_NONE, "Easier slicing. Separate bests.", ""},
+	{ROW_CHOICE, "Sound Captions", &gSave.captions, 0, 1, kOffOn, 0, 0, ACT_NONE, "Text captions for key sounds.", ""},
 #if PORT_MOUSE
-	{ROW_CHOICE, "Slice Without Holding", &gSave.sliceNoHold, 0, 1, kOffOn, 0, 0, ACT_NONE, "Moving the mouse slices,", "with no button held."},
+	{ROW_CHOICE, "Slice Without Holding", &gSave.sliceNoHold, 0, 1, kOffOn, 0, 0, ACT_NONE, "Slice by moving the mouse.", ""},
 #endif
-	{ROW_PAGE, "Advanced", nullptr, SID_ACCESS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Calm effects, screen shake,", "game speed and reset."},
+	{ROW_PAGE, "Advanced", nullptr, SID_ACCESS_MORE, 0, nullptr, 0, 0, ACT_NONE, "Calm effects, shake and speed.", ""},
 };
 static const Row kAccessMoreRows[] = {
-	{ROW_CHOICE, "Calm Effects", &gSave.calmFx, 0, 1, kOffOn, 0, 0, ACT_NONE, "Softer flashes and no", "colour cycling."},
-	{ROW_SLIDER, "Screen Shake", &gSave.shake, 0, 100, nullptr, 0, 100, ACT_NONE, "How hard big hits shake the field.", ""},
-	{ROW_CHOICE, "Game Speed", &gSave.gameSpeed, 0, 2, kGameSpeedNames, 0, 0, ACT_NONE, "Slows the whole game down.", "Bests below 100% are kept apart."},
-	{ROW_ACTION, "Reset Accessibility", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_ACCESS, "Puts these back to their defaults.", ""},
+	{ROW_CHOICE, "Calm Effects", &gSave.calmFx, 0, 1, kOffOn, 0, 0, ACT_NONE, "Softer flashes and motion.", ""},
+	{ROW_SLIDER, "Screen Shake", &gSave.shake, 0, 100, nullptr, 0, 100, ACT_NONE, "Screen shake strength.", ""},
+	{ROW_CHOICE, "Game Speed", &gSave.gameSpeed, 0, 2, kGameSpeedNames, 0, 0, ACT_NONE, "Slows game speed. Separate bests.", ""},
+	{ROW_ACTION, "Reset Accessibility", nullptr, 0, 0, nullptr, 0, 0, ACT_RESET_ACCESS, "Restore default settings.", ""},
 };
 
 struct Section {
@@ -1733,17 +1742,17 @@ struct Section {
 #define SECTION_ROWS(rows) rows, sizeof rows / sizeof(Row)
 static constexpr int kFromModes = -2;  // opened from Pick a Game, and goes back there
 static const Section kSections[] = {
-	{"Audio", SECTION_ROWS(kAudioRows), SID_AUDIO, -1, true, "Sound, music and menu volume.", ""},
+	{"Audio", SECTION_ROWS(kAudioRows), SID_AUDIO, -1, true, "Sound, music and timing.", ""},
 #if PORT_HAS_DISPLAY
-	{"Visuals and Display", SECTION_ROWS(kVisualRows), SID_VISUALS, -1, true, "Art style, display, graphics", "quality and advanced visual settings."},
+	{"Visuals and Display", SECTION_ROWS(kVisualRows), SID_VISUALS, -1, true, "Art style, display and quality.", ""},
 	{"Advanced Graphics", SECTION_ROWS(kVisualMoreRows), SID_VISUALS_MORE, SID_VISUALS, true, "", ""},
 #else
-	{"Visuals", SECTION_ROWS(kVisualRows), SID_VISUALS, -1, true, "Art style, 3D depth and", "speed savers."},
+	{"Visuals", SECTION_ROWS(kVisualRows), SID_VISUALS, -1, true, "Art style, depth and effects.", ""},
 	{"Advanced Visuals", SECTION_ROWS(kVisualMoreRows), SID_VISUALS_MORE, SID_VISUALS, true, "", ""},
 #endif
-	{"Gameplay and Controls", SECTION_ROWS(kGameplayRows), SID_GAMEPLAY, -1, true, PORT_GAMEPLAY_HINT, "game plays, plus stick slicing."},
+	{"Gameplay and Controls", SECTION_ROWS(kGameplayRows), SID_GAMEPLAY, -1, true, "Difficulty, controls and assists.", ""},
 	{"Advanced Gameplay", SECTION_ROWS(kGameplayMoreRows), SID_GAMEPLAY_MORE, SID_GAMEPLAY, true, "", ""},
-	{"Accessibility", SECTION_ROWS(kAccessRows), SID_ACCESS, -1, true, "Bigger text, contrast, colour,", "assists and captions."},
+	{"Accessibility", SECTION_ROWS(kAccessRows), SID_ACCESS, -1, true, "Text, contrast and assists.", ""},
 	{"Advanced Accessibility", SECTION_ROWS(kAccessMoreRows), SID_ACCESS_MORE, SID_ACCESS, true, "", ""},
 	// Mid-game, the data section stays out of reach: its speed test would replace the paused game.
 	{"Scores and Data", SECTION_ROWS(kDataRows), SID_DATA, -1, false, PORT_DATA_HINT, ""},
@@ -5515,7 +5524,7 @@ static void drawHdrCalibrateTop() {
 	snprintf(info, sizeof info, "Game %u nits   Peak %u nits   Shadow %u%%",
 	         (unsigned)gSave.hdrPaperWhite, (unsigned)gSave.hdrPeakNits, (unsigned)gSave.hdrBlacks);
 	fitText(info, 200, 174, 0.33f, 368, COL_ACCENT, ALIGN_CENTER);
-	gfx::text("Drag sliders or use Left / Right.", 200, 198, 0.30f, COL_DIM, ALIGN_CENTER);
+	gfx::text("Drag sliders to adjust.", 200, 198, 0.30f, COL_DIM, ALIGN_CENTER);
 }
 
 static float hdrSliderFrac(int idx) {
@@ -5665,7 +5674,7 @@ static void drawTopContent(Screen screen) {
 #if PORT_TWO_SCREENS
 			{
 				// What the chosen sign below does, since the signs themselves sit on the other screen.
-				static const char* const kWhat[kTitleCount] = {"Pick a game and start slicing.", "Sound, looks, controls and more.", "Appearance, Radio, Achievements, Journal and Stats.", "Enable and order texture and audio mods.", "The rules, and a practice run.", "Spend coins on themes, trails and music.", "Who made the game."};
+				static const char* const kWhat[kTitleCount] = {"Pick a game mode.", "Sound, visuals and controls.", "Appearance, music and stats.", "Texture and audio mods.", "Rules and practice.", "Themes, trails and music.", "Game credits."};
 				int f = sFocus[SCREEN_TITLE];
 				gfx::setDepth(0.6f);
 				if (f >= 0 && f < kTitleCount) drawWrappedText(kWhat[f], 200, 196, 0.34f, 344.0f, 13.0f, COL_CREAM, ALIGN_CENTER);
