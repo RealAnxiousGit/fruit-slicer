@@ -3365,8 +3365,197 @@ static void labFinish(Input& in) {
 					labCheck(sEdPreviewTex[0] != sEdPreviewTex[1] || !sEdPreviewTex[0],
 					         "2.2.0 Photo Editor uses ping-pong double-buffered preview textures");
 				}
+				// Round 5: Carve/split Eraser, text-box editing ops, Preview Quality, Moon/Sun theme palette
+				{
+					const auto prevStrokes = sEdStrokes;
+					const auto prevUndo = sEdUndo;
+					const auto prevSel = sEdSelIds;
+					const int prevEditIdx = sEdEditTextIdx;
+					const int prevCaret = sEdTextCaret, prevAnch = sEdTextSelAnchor;
+					const u8 prevQual = gSave.edPreviewQual;
+					const u8 prevDark = gSave.edDarkTheme;
+					const auto prevFull = sEdSrcFull;
+
+					// 1) Carve/split Eraser on MK_BOX + MK_TEXT
+					sEdStrokes.clear();
+					MarkupStroke box;
+					box.kind = MK_BOX; box.colorIdx = 1; box.size = 8.0f;
+					box.pts.push_back({0.25f, 0.25f});
+					box.pts.push_back({0.75f, 0.75f});
+					MarkupStroke txt;
+					txt.kind = MK_TEXT; txt.colorIdx = 0; txt.size = 18.0f;
+					txt.pts.push_back({0.50f, 0.25f});
+					txt.text = "KEEP";
+					sEdStrokes.push_back(box);
+					sEdStrokes.push_back(txt);
+					sEdEraseUndoPending = true;
+					const bool hitTop = edApplyEraserAt(200.0f, 56.25f, 16.0f, 400, 225);
+					bool noMask = true, textKept = false, gapMoves = false;
+					for (const auto& s : sEdStrokes) {
+						if (s.kind == MK_ERASER) noMask = false;
+						if (s.kind == MK_TEXT && s.text == "KEEP") textKept = true;
+					}
+					int carvedCount = 0;
+					for (const auto& s : sEdStrokes) {
+						if (s.kind == MK_PENCIL) {
+							carvedCount++;
+							MarkupStroke moved = s;
+							moved.offU = 0.1f;
+							if (!edStrokeHit(moved, 400, 225, 240.0f, 56.25f, 0.0f)) gapMoves = true;
+						}
+					}
+					labCheck(hitTop && noMask && textKept && carvedCount >= 1 && gapMoves,
+					         "2.2.0 Round 5 Eraser carves/splits shapes with movable gaps, skips text, stores no mask strokes");
+
+					// 2) Text-box key editing ops
+					sEdStrokes.clear();
+					MarkupStroke edTxt;
+					edTxt.kind = MK_TEXT; edTxt.colorIdx = 1; edTxt.size = 16.0f;
+					edTxt.pts.push_back({0.5f, 0.5f});
+					sEdStrokes.push_back(edTxt);
+					sEdEditTextIdx = 0;
+					sEdTextCaret = sEdTextSelAnchor = 0;
+					for (const char* p = "Hello!"; *p; p++) edHandleTextKey({port::TKEY_CHAR, 0, *p});
+					edHandleTextKey({port::TKEY_LEFT, 1, 0});
+					edHandleTextKey({port::TKEY_BACKSPACE, 0, 0});
+					edHandleTextKey({port::TKEY_HOME, 0, 0});
+					edHandleTextKey({port::TKEY_DELETE, 0, 0});
+					const bool textOpsOk = (sEdStrokes[0].text == "ello");
+					edHandleTextKey({port::TKEY_SELECT_ALL, 0, 0});
+					const bool selAllOk = (sEdTextSelAnchor == 0 && sEdTextCaret == 4);
+					edHandleTextKey({port::TKEY_BACKSPACE, 0, 0});
+					const bool clearOk = sEdStrokes[0].text.empty();
+					labCheck(textOpsOk && selAllOk && clearOk,
+					         "2.2.0 Round 5 Text-box caret, shift-selection, backspace, delete, and select-all work accurately");
+
+					// 3) Preview Quality proxy dimensions & Moon/Sun palette contrast
+					sEdSrcFull.w = 1920; sEdSrcFull.h = 1080;
+					gSave.edPreviewQual = 0; const int q0 = edPreviewMaxDim();
+					gSave.edPreviewQual = 1; const int q1 = edPreviewMaxDim();
+					gSave.edPreviewQual = 2; const int q2 = edPreviewMaxDim();
+					gSave.edDarkTheme = 0; const u32 lightBg = edCanvasBg();
+					gSave.edDarkTheme = 1; const u32 darkBg = edCanvasBg();
+					const int lLum = (int)(lightBg & 255);
+					const int dLum = (int)(darkBg & 255);
+					labCheck(q0 == 1920 && q1 == 960 && q2 == 640 && lLum > 180 && dLum < 40,
+					         "2.2.0 Round 5 Preview Quality cycles 100/75/50% and Moon/Sun switches Light/Dark Charcoal Slate palettes");
+
+					// 4) Free Transform opposite-corner proportional scaling (default) & Shift free stretch
+					{
+						const Screen pScr = sScreen;
+						const int pTool = sEdTool, pMk = sEdMarkupKind, pDrag = sEdSelDrag;
+						const bool pBaseD = sEdBaseDirty, pMkD = sEdMarkupDirty, pCmp = sEdCompareHeld;
+						const bool pSaveM = sEdSaveModal, pExpM = sEdExportModal, pCtx = sEdTextCtxOpen, pAwait = sEdAwaitingDialog;
+						const int pPrevW = sEdPrevW, pPrevH = sEdPrevH;
+						const float pZoom = sEdZoom, pPanX = sEdPanX, pPanY = sEdPanY;
+						const float pPx = sEdSelPivotX, pPy = sEdSelPivotY, pHw = sEdSelHW, pHh = sEdSelHH, pRot = sEdSelRot;
+						const float pOpx = sEdSelOrigPivX, pOpy = sEdSelOrigPivY, pOhw = sEdSelOrigHW, pOhh = sEdSelOrigHH, pOrot = sEdSelOrigRot;
+						const auto pProxy = sEdSrcProxy;
+						const bool pUndoP = sEdSelUndoPending;
+
+						sEdSrcProxy.w = 0; sEdSrcProxy.h = 0;  // skip texture upload inside lab check
+						sEdPrevW = 640; sEdPrevH = 360;
+						sEdBaseDirty = sEdMarkupDirty = sEdCompareHeld = false;
+						sEdSaveModal = sEdExportModal = sEdTextCtxOpen = sEdAwaitingDialog = false;
+						sEdZoom = 1.0f; sEdPanX = sEdPanY = 0.0f;
+						sScreen = SCREEN_PHOTO_EDITOR;
+						sEdTool = PT_MARKUP;
+						sEdMarkupKind = MK_SELECT;
+						sEdEditTextIdx = -1;
+						sEdSelDrag = 0;
+						sEdStrokes.clear();
+						MarkupStroke ft;
+						ft.kind = MK_TEXT; ft.colorIdx = 1; ft.size = 24.0f;
+						ft.pts.push_back({0.5f, 0.5f});
+						ft.text = "HI";
+						sEdStrokes.push_back(ft);
+						sEdSelIds = {0};
+						edRecomputeSelGroup(640, 360);
+
+						float wx, wy, ww, wh, cx, cy, cw, ch, sx, sy, sw, sh;
+						gfx::windowArea(&wx, &wy, &ww, &wh);
+						edCanvasRect(wx, wy, ww, wh, &cx, &cy, &cw, &ch, &sx, &sy, &sw, &sh);
+						float gx[4], gy[4], rx, ry, pivX, pivY;
+						edSelCornersScreen(sx, sy, sw, sh, 640, 360, gx, gy, &rx, &ry, &pivX, &pivY);
+
+						Input tapBR{}; tapBR.touching = true;
+						tapBR.tx = (int)std::lround(gx[3]); tapBR.ty = (int)std::lround(gy[3]);
+						updatePhotoEditor(tapBR, false);
+
+						Input dragProp{}; dragProp.touching = true; dragProp.shiftHeld = false;
+						dragProp.tx = (int)std::lround(gx[3] + 45.0f); dragProp.ty = (int)std::lround(gy[3] + 5.0f);
+						updatePhotoEditor(dragProp, true);
+						const bool propOk = (sEdSelDrag == 6 &&
+						                     sEdStrokes[0].scaleX > 1.05f &&
+						                     fabsf(sEdStrokes[0].scaleX - sEdStrokes[0].scaleY) < 0.01f &&
+						                     sEdSelHW > sEdSelOrigHW);
+
+						Input dragFree = dragProp; dragFree.shiftHeld = true;
+						updatePhotoEditor(dragFree, true);
+						const bool freeOk = (fabsf(sEdStrokes[0].scaleX - sEdStrokes[0].scaleY) > 0.05f);
+
+						Input rel{}; rel.touching = false;
+						updatePhotoEditor(rel, true);
+						labCheck(propOk && freeOk,
+						         "2.2.0 Round 5 Free Transform corner drag scales proportionally with live gizmo by default and stretches with Shift");
+
+						sScreen = pScr;
+						sEdTool = pTool; sEdMarkupKind = pMk; sEdSelDrag = pDrag;
+						sEdBaseDirty = pBaseD; sEdMarkupDirty = pMkD; sEdCompareHeld = pCmp;
+						sEdSaveModal = pSaveM; sEdExportModal = pExpM; sEdTextCtxOpen = pCtx; sEdAwaitingDialog = pAwait;
+						sEdPrevW = pPrevW; sEdPrevH = pPrevH;
+						sEdZoom = pZoom; sEdPanX = pPanX; sEdPanY = pPanY;
+						sEdSelPivotX = pPx; sEdSelPivotY = pPy; sEdSelHW = pHw; sEdSelHH = pHh; sEdSelRot = pRot;
+						sEdSelOrigPivX = pOpx; sEdSelOrigPivY = pOpy; sEdSelOrigHW = pOhw; sEdSelOrigHH = pOhh; sEdSelOrigRot = pOrot;
+						sEdSrcProxy = pProxy;
+						sEdSelUndoPending = pUndoP;
+					}
+
+					// Restore editor state
+					sEdSrcFull = prevFull;
+					gSave.edPreviewQual = prevQual;
+					gSave.edDarkTheme = prevDark;
+					sEdEditTextIdx = prevEditIdx;
+					sEdTextCaret = prevCaret;
+					sEdTextSelAnchor = prevAnch;
+					sEdStrokes = prevStrokes;
+					sEdUndo = prevUndo;
+					sEdSelIds = prevSel;
+				}
 			}
 #endif
+			// Round 5 cross-platform checks: Settings size, Spatial Audio panning & HDR paper/peak math
+			{
+				labCheck(sizeof(Settings) == 1160, "2.2.0 Round 5 Settings struct remains exactly 1160 bytes");
+				const u8 wasSpat = gSave.spatialAudio;
+				gSave.spatialAudio = 2;
+				const bool offOk = (fieldPan(0.0f) == 0.0f && fieldPan(kFieldW) == 0.0f);
+				gSave.spatialAudio = 0;
+				const bool subOk = (fabsf(fieldPan(kFieldW * 0.5f)) < 0.01f &&
+				                    fieldPan(kFieldW) > 0.40f && fieldPan(kFieldW) < 0.44f &&
+				                    fieldPan(0.0f) < -0.40f && fieldPan(0.0f) > -0.44f);
+				gSave.spatialAudio = 1;
+				const bool fullOk = (fieldPan(kFieldW) > 0.70f && fieldPan(kFieldW) < 0.74f &&
+				                     fieldPan(0.0f) < -0.70f && fieldPan(0.0f) > -0.74f);
+				gSave.spatialAudio = wasSpat;
+				labCheck(offOk && subOk && fullOk, "2.2.0 Round 5 Spatial Audio normalizes to field width and caps pan (Subtle/Full/Off)");
+#if !PORT_3DS
+				const u16 wasPW = gSave.hdrPaperWhite, wasPk = gSave.hdrPeakNits;
+				const u8 wasWh = gSave.hdrWhites;
+				gSave.hdrPaperWhite = 160;
+				gSave.hdrPeakNits = 400;
+				gSave.hdrWhites = 0;
+				const float pw0 = gfx::hdrPaperScale();
+				gSave.hdrWhites = 100;
+				const float pw1 = gfx::hdrPaperScale();
+				const float pk = gfx::hdrPeakScale();
+				gSave.hdrPaperWhite = wasPW;
+				gSave.hdrPeakNits = wasPk;
+				gSave.hdrWhites = wasWh;
+				labCheck(fabsf(pw0 - 2.0f) < 0.01f && fabsf(pw0 - pw1) < 0.001f && fabsf(pk - 5.0f) < 0.01f && pk >= pw0 * 1.15f,
+				         "2.2.0 Round 5 HDR paper/peak scales remove whites double-multiplier and map 160/400 nits cleanly");
+#endif
+			}
 		}
 		step = 1;
 #if PORT_3DS

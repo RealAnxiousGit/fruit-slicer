@@ -73,4 +73,34 @@ bool screenshotTriggered();
 bool nextScreenshotPath(char* out, int size);
 // Desktop R quick restart shortcut (stubbed false on 3DS / non-desktop ports).
 bool quickRestartTriggered();
+// Cleanly relaunches the desktop app (used after toggling HDR swapchain mode).
+void restartApp();
+// Clipboard and rich text-box editing (desktop Photo Editor; stubbed elsewhere).
+void clipboardSet(const char* text);
+bool clipboardGet(char* out, int size);
+enum TextKeyCode : unsigned char {
+	TKEY_NONE = 0,
+	TKEY_CHAR = 1,
+	TKEY_LEFT = 2,
+	TKEY_RIGHT = 3,
+	TKEY_HOME = 4,
+	TKEY_END = 5,
+	TKEY_BACKSPACE = 6,
+	TKEY_DELETE = 7,
+	TKEY_ENTER = 8,
+	TKEY_ESC = 9,
+	TKEY_SELECT_ALL = 10,
+	TKEY_COPY = 11,
+	TKEY_CUT = 12,
+	TKEY_PASTE = 13,
+};
+struct TextKeyEvent {
+	unsigned char code;
+	unsigned char shift;
+	char ch;
+};
+void textEdStart();
+void textEdStop();
+bool textEdActive();
+bool textEdPoll(TextKeyEvent* out);
 }  // namespace port

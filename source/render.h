@@ -64,6 +64,11 @@ void setMenuUiScale(float s);
 bool hdrActive();
 float hdrPeakScale();
 float hdrPaperScale();
+#if PORT_3DS
+inline void setHdrTestScale(float) {}
+#else
+void setHdrTestScale(float scale);
+#endif
 void beginCorner();
 void topToCorner(float x, float y, float* cx, float* cy);  // a point on the picture side, in beginCorner's units (not the 3DS)
 #if !PORT_3DS

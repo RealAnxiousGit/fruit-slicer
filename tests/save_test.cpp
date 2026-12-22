@@ -167,7 +167,8 @@ int main() {
 		saveDefaults(false, SEC_ALL);
 		CHECK(gSave.uiScale == 0 && gSave.uiScaleMigrated == 1);
 		CHECK(gSave.perfHud == 0 && gSave.motionBlur == 0 && gSave.maxFps == 0);
-		CHECK(gSave.hdrOn == 0 && gSave.hdrPeakNits == 400 && gSave.hdrPaperWhite == 200 && gSave.hdrBlacks == 50 && gSave.hdrWhites == 50);
+		CHECK(gSave.hdrOn == 0 && gSave.hdrPeakNits == 400 && gSave.hdrPaperWhite == 160 && gSave.hdrBlacks == 50 && gSave.hdrWhites == 50);
+		CHECK(gSave.spatialAudio == 0 && gSave.edDarkTheme == 0 && gSave.edPreviewQual == 0);
 		gSave.uiScale = 1;  // old 125%
 		const u16 pre22 = (u16)offsetof(Settings, perfHud);
 		char b[300];

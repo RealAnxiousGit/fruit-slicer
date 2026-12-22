@@ -96,17 +96,17 @@ static void flush() {
 static float sInterpAlpha = 1.0f;
 static float sMenuUiScale = 1.0f;
 static bool sHdrActive = false;
+static float sHdrTestScale = 0.0f;
 void setInterpAlpha(float a) { sInterpAlpha = SDL_clamp(a, 0.0f, 1.0f); }
 float interpAlpha() { return sInterpAlpha; }
 float menuUiScale() { return sMenuUiScale; }
 void setMenuUiScale(float s) { sMenuUiScale = s; }
 bool hdrActive() { return sHdrActive; }
 float hdrPaperScale() {
-	const float whiteAdj = 0.85f + 0.30f * (gSave.hdrWhites / 100.0f);
-	return SDL_clamp((gSave.hdrPaperWhite / 80.0f) * whiteAdj, 0.85f, 4.5f);
+	return SDL_clamp(gSave.hdrPaperWhite / 80.0f, 1.0f, 4.0f);
 }
 float hdrPeakScale() {
-	return SDL_clamp(gSave.hdrPeakNits / 80.0f, hdrPaperScale() * 1.25f, 16.0f);
+	return SDL_clamp(gSave.hdrPeakNits / 80.0f, hdrPaperScale() * 1.15f, 18.75f);
 }
 float displayAutoUiScale() {
 	if (isPortrait()) return 1.12f;
@@ -121,9 +121,16 @@ float displayAutoUiScale() {
 static void syncHdrColorScale() {
 #if !PORT_ANDROID && !PORT_WEB
 	if (sHdrActive && sRenderer) {
-		SDL_SetRenderColorScale(sRenderer, sAdditive ? hdrPeakScale() : hdrPaperScale());
+		const float s = sHdrTestScale > 0.0f ? sHdrTestScale : (sAdditive ? hdrPeakScale() : hdrPaperScale());
+		SDL_SetRenderColorScale(sRenderer, s);
 	}
 #endif
+}
+
+void setHdrTestScale(float scale) {
+	flush();
+	sHdrTestScale = scale;
+	syncHdrColorScale();
 }
 
 bool isAdditive() { return sAdditive; }
@@ -1094,7 +1101,14 @@ void drawBackdrop(u32 tint) {
 	// A plain opaque copy: the biggest draw of the frame, and much the cheapest this way on the Software renderer.
 	SDL_FRect to = {(sWinW - w) * 0.5f, (sWinH - h) * 0.5f, w, h};
 	SDL_SetTextureBlendMode(s.tex, SDL_BLENDMODE_NONE);
-	SDL_SetTextureColorMod(s.tex, tint & 255, (tint >> 8) & 255, (tint >> 16) & 255);
+	u8 tr = tint & 255, tg = (tint >> 8) & 255, tb = (tint >> 16) & 255;
+	if (sHdrActive) {
+		const float blk = SDL_clamp(0.72f + (gSave.hdrBlacks / 100.0f) * 0.42f, 0.65f, 1.18f);
+		tr = (u8)SDL_clamp(tr * blk, 0.0f, 255.0f);
+		tg = (u8)SDL_clamp(tg * blk, 0.0f, 255.0f);
+		tb = (u8)SDL_clamp(tb * blk, 0.0f, 255.0f);
+	}
+	SDL_SetTextureColorMod(s.tex, tr, tg, tb);
 	SDL_RenderTexture(sRenderer, s.tex, nullptr, &to);
 	SDL_SetTextureColorMod(s.tex, 255, 255, 255);
 	SDL_SetTextureBlendMode(s.tex, SDL_BLENDMODE_BLEND);

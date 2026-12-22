@@ -6,6 +6,12 @@
 #include <time.h>
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#include <unistd.h>
+#else
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 #ifdef __ANDROID__
 #include <jni.h>
@@ -26,6 +32,7 @@ namespace port {
 static bool sShotPending = false;
 #endif
 static bool sRestartPending = false;
+static bool sRestartSelf = false;
 struct AssetFile {
 	SDL_IOStream* io;
 	u8* mem;
@@ -102,6 +109,46 @@ bool running() {
 static char sTyped[128];
 static int sTypeMax, sTypeResult;
 static bool sTyping, sTypeNumeric;
+static bool sTextEdActive = false;
+static TextKeyEvent sTextEdQ[64];
+static int sTextEdHead = 0, sTextEdTail = 0;
+static void textEdPush(unsigned char code, unsigned char shift, char ch) {
+	int next = (sTextEdHead + 1) % 64;
+	if (next == sTextEdTail) return;
+	sTextEdQ[sTextEdHead] = {code, shift, ch};
+	sTextEdHead = next;
+}
+void textEdStart() {
+	if (sTextEdActive) return;
+	sTextEdActive = true;
+	sTextEdHead = sTextEdTail = 0;
+	if (gfx::window()) SDL_StartTextInput(gfx::window());
+}
+void textEdStop() {
+	if (!sTextEdActive) return;
+	sTextEdActive = false;
+	sTextEdHead = sTextEdTail = 0;
+	if (!sTyping && gfx::window()) SDL_StopTextInput(gfx::window());
+}
+bool textEdActive() { return sTextEdActive; }
+bool textEdPoll(TextKeyEvent* out) {
+	if (!out || sTextEdTail == sTextEdHead) return false;
+	*out = sTextEdQ[sTextEdTail];
+	sTextEdTail = (sTextEdTail + 1) % 64;
+	return true;
+}
+void clipboardSet(const char* text) {
+	if (text) SDL_SetClipboardText(text);
+}
+bool clipboardGet(char* out, int size) {
+	if (!out || size <= 0) return false;
+	out[0] = 0;
+	char* s = SDL_GetClipboardText();
+	if (!s) return false;
+	snprintf(out, (size_t)size, "%s", s);
+	SDL_free(s);
+	return out[0] != 0;
+}
 void textStart(const char* current, int maxLen, bool numericOnly, const char* hint) {
 	(void)hint;
 	snprintf(sTyped, sizeof sTyped, "%s", current);
@@ -421,9 +468,34 @@ int main(int, char**) {
 					gfx::reloadAllTextures();
 					break;
 				case SDL_EVENT_TEXT_INPUT:
-					port::textArrived(e.text.text);
+					if (port::sTextEdActive) {
+						for (const char* p = e.text.text; p && *p; p++) {
+							const unsigned char c = (unsigned char)*p;
+							if (c >= 32 && c < 127) port::textEdPush(port::TKEY_CHAR, 0, (char)c);
+						}
+					} else {
+						port::textArrived(e.text.text);
+					}
 					break;
 				case SDL_EVENT_KEY_DOWN: {
+					if (port::sTextEdActive) {
+						const bool ctrl = (e.key.mod & SDL_KMOD_CTRL) != 0;
+						const unsigned char sh = (e.key.mod & SDL_KMOD_SHIFT) ? 1 : 0;
+						if (ctrl && e.key.key == SDLK_A) port::textEdPush(port::TKEY_SELECT_ALL, 0, 0);
+						else if (ctrl && e.key.key == SDLK_C) port::textEdPush(port::TKEY_COPY, 0, 0);
+						else if (ctrl && e.key.key == SDLK_X) port::textEdPush(port::TKEY_CUT, 0, 0);
+						else if (ctrl && e.key.key == SDLK_V) port::textEdPush(port::TKEY_PASTE, 0, 0);
+						else if (e.key.key == SDLK_LEFT) port::textEdPush(port::TKEY_LEFT, sh, 0);
+						else if (e.key.key == SDLK_RIGHT) port::textEdPush(port::TKEY_RIGHT, sh, 0);
+						else if (e.key.key == SDLK_HOME) port::textEdPush(port::TKEY_HOME, sh, 0);
+						else if (e.key.key == SDLK_END) port::textEdPush(port::TKEY_END, sh, 0);
+						else if (e.key.key == SDLK_BACKSPACE) port::textEdPush(port::TKEY_BACKSPACE, 0, 0);
+						else if (e.key.key == SDLK_DELETE) port::textEdPush(port::TKEY_DELETE, 0, 0);
+						else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) port::textEdPush(port::TKEY_ENTER, 0, 0);
+						else if (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_AC_BACK) port::textEdPush(port::TKEY_ESC, 0, 0);
+						in.mode = 1 + INPUT_KEYMOUSE;
+						break;
+					}
 					u32 b = keyBits(e.key.key);
 					const bool handledText = port::textKey(e.key.key);
 					const bool sysShortcut = e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || e.key.key == SDLK_F3
@@ -715,6 +787,31 @@ int main(int, char**) {
 	app::shutdown();
 	SDL_Quit();
 	port::updateAfterQuit();  // a finished update starts the new version now
+#if !PORT_ANDROID && !PORT_WEB
+	if (port::sRestartSelf) {
+#ifdef _WIN32
+		char exe[1024] = {};
+		if (GetModuleFileNameA(nullptr, exe, sizeof exe - 1) > 0) {
+			STARTUPINFOA si = {};
+			si.cb = sizeof si;
+			PROCESS_INFORMATION pi = {};
+			char cmd[1030];
+			snprintf(cmd, sizeof cmd, "\"%s\"", exe);
+			if (CreateProcessA(exe, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+				CloseHandle(pi.hThread);
+				CloseHandle(pi.hProcess);
+			}
+		}
+#elif defined(__linux__)
+		char exe[1024] = {};
+		ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+		if (n > 0) {
+			exe[n] = 0;
+			execl(exe, exe, (char*)nullptr);
+		}
+#endif
+	}
+#endif
 	return 0;
 }
 
@@ -776,6 +873,11 @@ bool quickRestartTriggered() {
 	const bool r = sRestartPending;
 	sRestartPending = false;
 	return r;
+}
+
+void restartApp() {
+	sRestartSelf = true;
+	sRunning = false;
 }
 
 void applyRawMouse() {

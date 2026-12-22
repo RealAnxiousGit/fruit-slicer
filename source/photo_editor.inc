@@ -87,18 +87,36 @@ static float sEdColorScroll = 0.0f;
 
 // Live Sans-Serif text editing state
 static int sEdEditTextIdx = -1;
+static int sEdTextCaret = 0;
+static int sEdTextSelAnchor = 0;
+static bool sEdTextSelecting = false;
+static bool sEdTextCtxOpen = false;
+static float sEdTextCtxX = 0.0f, sEdTextCtxY = 0.0f;
 static float sEdCaretBlinkT = 0.0f;
+static float sEdLastClickT = -10.0f;
+static float sEdLastClickX = -999.0f, sEdLastClickY = -999.0f;
+static int sEdLastClickHit = -1;
+
+// Eraser drag state (carves/splits real strokes; never stores MK_ERASER mask strokes)
+static bool sEdErasing = false;
+static bool sEdEraseUndoPending = false;
+static float sEdEraseLastX = 0.0f, sEdEraseLastY = 0.0f;
 
 // Selector / Free Transform state
 static std::vector<int> sEdSelIds;
-static int sEdSelDrag = 0;  // 0 none, 1 move, 2 rotate, 3..6 scale TL/TR/BL/BR, 7 marquee
+static int sEdSelDrag = 0;  // 0 none, 1 move, 2 rotate, 3..6 corners TL/TR/BL/BR, 7 marquee, 8..11 edges T/R/B/L
 static std::vector<MarkupStroke> sEdSelOrigStrokes;
 static float sEdSelPivotX = 0.0f, sEdSelPivotY = 0.0f;
 static float sEdSelHW = 0.0f, sEdSelHH = 0.0f;
+static float sEdSelOrigPivX = 0.0f, sEdSelOrigPivY = 0.0f;
+static float sEdSelOrigHW = 0.0f, sEdSelOrigHH = 0.0f;
 static float sEdSelRot = 0.0f;
 static float sEdSelOrigRot = 0.0f;
 static float sEdSelDragStartAng = 0.0f;
 static float sEdSelDragStartX = 0.0f, sEdSelDragStartY = 0.0f;
+static float sEdSelAnchorLX = 0.0f, sEdSelAnchorLY = 0.0f;
+static float sEdSelAnchorWX = 0.0f, sEdSelAnchorWY = 0.0f;
+static float sEdSelStartLX = 0.0f, sEdSelStartLY = 0.0f;
 static float sEdMarqX0 = 0.0f, sEdMarqY0 = 0.0f, sEdMarqX1 = 0.0f, sEdMarqY1 = 0.0f;
 static bool sEdSelUndoPending = false;
 
@@ -150,7 +168,9 @@ static void edPushUndo() {
 
 static void edCommitTextEdit() {
 	if (sEdEditTextIdx < 0) return;
-	port::textStop();
+	port::textEdStop();
+	sEdTextSelecting = false;
+	sEdTextCtxOpen = false;
 	if (sEdEditTextIdx >= 0 && sEdEditTextIdx < (int)sEdStrokes.size()) {
 		if (sEdStrokes[sEdEditTextIdx].text.empty()) {
 			sEdStrokes.erase(sEdStrokes.begin() + sEdEditTextIdx);
@@ -158,7 +178,22 @@ static void edCommitTextEdit() {
 		}
 	}
 	sEdEditTextIdx = -1;
+	sEdTextCaret = sEdTextSelAnchor = 0;
 	sEdMarkupDirty = true;
+}
+
+static void edStartTextEdit(int idx, bool selectAll) {
+	if (idx < 0 || idx >= (int)sEdStrokes.size() || sEdStrokes[idx].kind != MK_TEXT) return;
+	sEdEditTextIdx = idx;
+	sEdSelIds = {idx};
+	sEdColorIdx = sEdStrokes[idx].colorIdx & 3;
+	sEdBrushSize = clampf(sEdStrokes[idx].size, 2.0f, 30.0f);
+	const int len = (int)sEdStrokes[idx].text.size();
+	sEdTextSelAnchor = selectAll ? 0 : len;
+	sEdTextCaret = len;
+	sEdCaretBlinkT = 0.0f;
+	sEdTextCtxOpen = false;
+	port::textEdStart();
 }
 
 static void edDoUndo() {
@@ -517,6 +552,37 @@ static void edMeasureSansText(const char* s, float pxH, float* outW, float* outH
 	*outH = pxH;
 }
 
+static float edSansOffsetX(const char* s, float pxH, int charIdx) {
+	if (!s || !s[0]) return 0.0f;
+	float rawW = 0.0f, rawH = pxH;
+	edMeasureSansText(s, pxH, &rawW, &rawH);
+	const float k = pxH / 8.0f;
+	float pen = -rawW * 0.5f;
+	for (int i = 0; s[i] && i < charIdx; i++) {
+		float adv = 0.0f;
+		edSansGlyph(s[i], &adv);
+		pen += adv * k;
+	}
+	return pen;
+}
+
+static int edSansCharIndexAtX(const char* s, float pxH, float localX) {
+	if (!s || !s[0]) return 0;
+	float rawW = 0.0f, rawH = pxH;
+	edMeasureSansText(s, pxH, &rawW, &rawH);
+	const float k = pxH / 8.0f;
+	float pen = -rawW * 0.5f;
+	int idx = 0;
+	for (; s[idx]; idx++) {
+		float adv = 0.0f;
+		edSansGlyph(s[idx], &adv);
+		const float cw = adv * k;
+		if (localX < pen + cw * 0.5f) return idx;
+		pen += cw;
+	}
+	return idx;
+}
+
 static void edDrawDisc(uint8_t* layer, int w, int h, float cx, float cy, float rad, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, bool erase);
 static void edDrawSeg(uint8_t* layer, int w, int h, float x0, float y0, float x1, float y1, float rad, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, bool erase);
 
@@ -830,6 +896,168 @@ static void edRasterMaskDisc(uint8_t* mask, int w, int h, float cx, float cy, fl
 	}
 }
 
+// Real carve/split Eraser: bakes freehand strokes and shapes (Box/Line/Arrow) into subdivided
+// world-space polylines and drops segments within eraseRad so erased gaps move WITH the shape.
+// Never modifies MK_TEXT boxes and never stores MK_ERASER mask strokes.
+static void edSubdivideSeg(std::vector<MarkupPt>& out, float x0, float y0, float x1, float y1, float stepPx, int w, int h) {
+	const float dist = hypotf(x1 - x0, y1 - y0);
+	const int n = std::max(1, (int)ceilf(dist / fmaxf(2.0f, stepPx)));
+	if (out.empty()) out.push_back({x0 / (float)w, y0 / (float)h});
+	for (int i = 1; i <= n; i++) {
+		const float t = (float)i / (float)n;
+		out.push_back({(x0 + (x1 - x0) * t) / (float)w, (y0 + (y1 - y0) * t) / (float)h});
+	}
+}
+
+static void edBakeStrokeToPolylines(const MarkupStroke& st, int w, int h, std::vector<std::vector<MarkupPt>>* outRuns) {
+	outRuns->clear();
+	if (st.pts.empty() || w <= 0 || h <= 0) return;
+	const float stepPx = 4.0f;
+	if (st.kind == MK_BOX && st.pts.size() >= 2) {
+		float c[4][2];
+		const float u0 = st.pts.front().u * w, v0 = st.pts.front().v * h;
+		const float u1 = st.pts.back().u * w, v1 = st.pts.back().v * h;
+		edTransformStrokePt(st, w, h, u0, v0, &c[0][0], &c[0][1]);
+		edTransformStrokePt(st, w, h, u1, v0, &c[1][0], &c[1][1]);
+		edTransformStrokePt(st, w, h, u1, v1, &c[2][0], &c[2][1]);
+		edTransformStrokePt(st, w, h, u0, v1, &c[3][0], &c[3][1]);
+		std::vector<MarkupPt> run;
+		for (int e = 0; e < 4; e++) {
+			const int ne = (e + 1) & 3;
+			edSubdivideSeg(run, c[e][0], c[e][1], c[ne][0], c[ne][1], stepPx, w, h);
+		}
+		outRuns->push_back(std::move(run));
+	} else if (st.kind == MK_LINE && st.pts.size() >= 2) {
+		float x0, y0, x1, y1;
+		edTransformStrokePt(st, w, h, st.pts.front().u * w, st.pts.front().v * h, &x0, &y0);
+		edTransformStrokePt(st, w, h, st.pts.back().u * w, st.pts.back().v * h, &x1, &y1);
+		std::vector<MarkupPt> run;
+		edSubdivideSeg(run, x0, y0, x1, y1, stepPx, w, h);
+		outRuns->push_back(std::move(run));
+	} else if (st.kind == MK_ARROW && st.pts.size() >= 2) {
+		float x0, y0, x1, y1;
+		edTransformStrokePt(st, w, h, st.pts.front().u * w, st.pts.front().v * h, &x0, &y0);
+		edTransformStrokePt(st, w, h, st.pts.back().u * w, st.pts.back().v * h, &x1, &y1);
+		const float rad = edStrokePixelRad(st, w);
+		const float ang = atan2f(y1 - y0, x1 - x0);
+		const float head = std::max(10.0f, rad * 4.5f);
+		std::vector<MarkupPt> shaft, lWing, rWing;
+		edSubdivideSeg(shaft, x0, y0, x1, y1, stepPx, w, h);
+		edSubdivideSeg(lWing, x1, y1, x1 - cosf(ang - 0.5f) * head, y1 - sinf(ang - 0.5f) * head, stepPx, w, h);
+		edSubdivideSeg(rWing, x1, y1, x1 - cosf(ang + 0.5f) * head, y1 - sinf(ang + 0.5f) * head, stepPx, w, h);
+		outRuns->push_back(std::move(shaft));
+		outRuns->push_back(std::move(lWing));
+		outRuns->push_back(std::move(rWing));
+	} else {
+		std::vector<MarkupPt> run;
+		if (st.pts.size() == 1) {
+			float x0, y0;
+			edTransformStrokePt(st, w, h, st.pts[0].u * w, st.pts[0].v * h, &x0, &y0);
+			run.push_back({x0 / (float)w, y0 / (float)h});
+		} else {
+			for (size_t i = 1; i < st.pts.size(); i++) {
+				float x0, y0, x1, y1;
+				edTransformStrokePt(st, w, h, st.pts[i - 1].u * w, st.pts[i - 1].v * h, &x0, &y0);
+				edTransformStrokePt(st, w, h, st.pts[i].u * w, st.pts[i].v * h, &x1, &y1);
+				edSubdivideSeg(run, x0, y0, x1, y1, stepPx, w, h);
+			}
+		}
+		if (!run.empty()) outRuns->push_back(std::move(run));
+	}
+}
+
+static bool edApplyEraserAt(float ppx, float ppy, float eraseRad, int w, int h) {
+	if (sEdStrokes.empty() || w <= 0 || h <= 0) return false;
+	bool anyHit = false;
+	std::vector<MarkupStroke> next;
+	next.reserve(sEdStrokes.size() + 4);
+	std::vector<std::vector<MarkupPt>> runs;
+	for (const auto& st : sEdStrokes) {
+		if (st.kind == MK_ERASER) continue;  // never persist mask strokes
+		if (st.kind == MK_TEXT || st.pts.empty()) {
+			next.push_back(st);
+			continue;
+		}
+		float ax0, ay0, ax1, ay1;
+		edStrokeAABB(st, w, h, &ax0, &ay0, &ax1, &ay1);
+		if (ax1 + eraseRad < ppx || ax0 - eraseRad > ppx || ay1 + eraseRad < ppy || ay0 - eraseRad > ppy) {
+			next.push_back(st);
+			continue;
+		}
+		const float sRad = edStrokePixelRad(st, w);
+		if (!edStrokeHit(st, w, h, ppx, ppy, eraseRad)) {
+			next.push_back(st);
+			continue;
+		}
+		// Hit! Carve and split into real surviving polyline pieces.
+		if (sEdEraseUndoPending) {
+			edPushUndo();
+			sEdEraseUndoPending = false;
+		}
+		anyHit = true;
+		edBakeStrokeToPolylines(st, w, h, &runs);
+		const int outKind = (st.kind == MK_HIGHLIGHT) ? MK_HIGHLIGHT : MK_PENCIL;
+		const float hitThresh = eraseRad + sRad * 0.35f;
+		const bool singleDotOrig = (st.pts.size() == 1 && (st.kind == MK_PENCIL || st.kind == MK_HIGHLIGHT));
+		for (const auto& poly : runs) {
+			if (poly.size() == 1 && singleDotOrig) {
+				if (hypotf(poly[0].u * w - ppx, poly[0].v * h - ppy) > hitThresh) {
+					MarkupStroke piece;
+					piece.kind = outKind;
+					piece.colorIdx = st.colorIdx;
+					piece.size = st.size;
+					piece.pts = poly;
+					next.push_back(std::move(piece));
+				}
+				continue;
+			}
+			std::vector<MarkupPt> cur;
+			for (size_t i = 0; i < poly.size(); i++) {
+				const float d = hypotf(poly[i].u * w - ppx, poly[i].v * h - ppy);
+				if (d > hitThresh) {
+					cur.push_back(poly[i]);
+				} else {
+					if (cur.size() >= 2) {
+						MarkupStroke piece;
+						piece.kind = outKind;
+						piece.colorIdx = st.colorIdx;
+						piece.size = st.size;
+						piece.pts = std::move(cur);
+						next.push_back(std::move(piece));
+					}
+					cur.clear();
+				}
+			}
+			if (cur.size() >= 2) {
+				MarkupStroke piece;
+				piece.kind = outKind;
+				piece.colorIdx = st.colorIdx;
+				piece.size = st.size;
+				piece.pts = std::move(cur);
+				next.push_back(std::move(piece));
+			}
+		}
+	}
+	if (anyHit) {
+		sEdStrokes = std::move(next);
+		sEdSelIds.clear();
+		sEdMarkupDirty = true;
+		sEdExpEstDirty = true;
+	}
+	return anyHit;
+}
+
+static bool edApplyEraserSeg(float x0, float y0, float x1, float y1, float eraseRad, int w, int h) {
+	const float dist = hypotf(x1 - x0, y1 - y0);
+	const int steps = std::max(1, (int)ceilf(dist / fmaxf(2.0f, eraseRad * 0.45f)));
+	bool hit = false;
+	for (int i = 0; i <= steps; i++) {
+		const float t = (float)i / (float)steps;
+		if (edApplyEraserAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, eraseRad, w, h)) hit = true;
+	}
+	return hit;
+}
+
 static void edCompositeMarkup(photo_io::ImageRGBA16* img, const std::vector<MarkupStroke>& strokes) {
 	if (!img || strokes.empty() || img->w <= 0 || img->h <= 0) return;
 	const int w = img->w, h = img->h;
@@ -1053,6 +1281,38 @@ static void edTargetExportSize(int* outW, int* outH) {
 	*outH = std::max(1, (int)std::lround(tw / aspect));
 }
 
+static int edPreviewMaxDim() {
+	if (gSave.edPreviewQual == 1) {
+		const int w = (int)std::lround(sEdSrcFull.w * 0.75f);
+		return std::max(160, std::min(w, 960));
+	}
+	if (gSave.edPreviewQual == 2) {
+		const int w = (int)std::lround(sEdSrcFull.w * 0.50f);
+		return std::max(160, std::min(w, 640));
+	}
+	return std::max(160, sEdSrcFull.w);  // 0 = 100% native full resolution
+}
+
+static void edRebuildProxyTexture() {
+	if (sEdSrcFull.w <= 0 || sEdSrcFull.h <= 0) return;
+	const int maxProxy = edPreviewMaxDim();
+	if (sEdSrcFull.w > maxProxy) {
+		const float k = (float)maxProxy / (float)sEdSrcFull.w;
+		sEdSrcProxy = photo_io::resizeBilinear(sEdSrcFull, maxProxy, std::max(1, (int)std::lround(sEdSrcFull.h * k)));
+	} else {
+		sEdSrcProxy = sEdSrcFull;
+	}
+	photo_io::destroyPreviewTex(sEdOrigTex);
+	sEdOrigTex = photo_io::createPreviewTex(sEdSrcProxy.w, sEdSrcProxy.h);
+	if (sEdOrigTex) {
+		std::vector<uint8_t> o8((size_t)sEdSrcProxy.w * (size_t)sEdSrcProxy.h * 4);
+		for (size_t i = 0; i < o8.size(); i++) o8[i] = (uint8_t)((sEdSrcProxy.px[i] + 128) / 257);
+		photo_io::updatePreviewTex(sEdOrigTex, o8.data(), sEdSrcProxy.w, sEdSrcProxy.h);
+	}
+	sEdBaseDirty = true;
+	sEdMarkupDirty = true;
+}
+
 static void openPhotoEditor(const char* path) {
 	if (!path || !path[0]) return;
 	if (!photo_io::loadImage(path, &sEdSrcFull)) {
@@ -1069,22 +1329,14 @@ static void openPhotoEditor(const char* path) {
 	memcpy(sEdStem, base, cp);
 	sEdStem[cp] = 0;
 
-	const int maxProxy = 640;
-	if (sEdSrcFull.w > maxProxy) {
-		const float k = (float)maxProxy / (float)sEdSrcFull.w;
-		sEdSrcProxy = photo_io::resizeBilinear(sEdSrcFull, maxProxy, std::max(1, (int)std::lround(sEdSrcFull.h * k)));
-	} else {
-		sEdSrcProxy = sEdSrcFull;
-	}
-	photo_io::destroyPreviewTex(sEdOrigTex);
-	sEdOrigTex = photo_io::createPreviewTex(sEdSrcProxy.w, sEdSrcProxy.h);
-	if (sEdOrigTex) {
-		std::vector<uint8_t> o8((size_t)sEdSrcProxy.w * (size_t)sEdSrcProxy.h * 4);
-		for (size_t i = 0; i < o8.size(); i++) o8[i] = (uint8_t)((sEdSrcProxy.px[i] + 128) / 257);
-		photo_io::updatePreviewTex(sEdOrigTex, o8.data(), sEdSrcProxy.w, sEdSrcProxy.h);
-	}
-	port::textStop();
+	edRebuildProxyTexture();
+	port::textEdStop();
 	sEdEditTextIdx = -1;
+	sEdTextCaret = sEdTextSelAnchor = 0;
+	sEdTextSelecting = false;
+	sEdTextCtxOpen = false;
+	sEdErasing = false;
+	sEdEraseUndoPending = false;
 	sEdSelIds.clear();
 	sEdSelDrag = 0;
 	sEdParams = {};
@@ -1131,24 +1383,25 @@ static void edApplyAspectPreset(int preset) {
 	sEdExpEstDirty = true;
 }
 
-// ---- Light Studio Palette (3 neutrals + 1 Cobalt accent) ----
-static inline u32 edCanvasBg() { return rgba(232, 236, 241, 255); }
-static inline u32 edSurface() { return rgba(255, 255, 255, 255); }
-static inline u32 edCardBg() { return rgba(247, 249, 252, 255); }
-static inline u32 edSegTrack() { return rgba(238, 242, 246, 255); }
-static inline u32 edHoverBg() { return rgba(241, 245, 249, 255); }
-static inline u32 edBorder() { return rgba(223, 228, 236, 255); }
-static inline u32 edCardBorder() { return rgba(230, 235, 242, 255); }
-static inline u32 edBorderStrong() { return rgba(203, 213, 225, 255); }
-static inline u32 edInk() { return rgba(24, 32, 44, 255); }
-static inline u32 edMuted() { return rgba(96, 110, 130, 255); }
-static inline u32 edDisabledInk() { return rgba(168, 178, 194, 255); }
-static inline u32 edAccent() { return rgba(37, 99, 235, 255); }
-static inline u32 edAccentHover() { return rgba(29, 78, 216, 255); }
-static inline u32 edAccentSoft() { return rgba(239, 244, 255, 255); }
-static inline u32 edAccentRing() { return rgba(191, 219, 254, 255); }
-static inline u32 edTrackOff() { return rgba(226, 232, 240, 255); }
-static inline u32 edDividerSoft() { return rgba(237, 241, 247, 255); }
+// ---- Dual Studio Palette (Light Studio / Dark Charcoal Slate + Cobalt accent) ----
+static inline bool edIsDark() { return gSave.edDarkTheme != 0; }
+static inline u32 edCanvasBg() { return edIsDark() ? rgba(17, 21, 28, 255) : rgba(232, 236, 241, 255); }
+static inline u32 edSurface() { return edIsDark() ? rgba(26, 32, 43, 255) : rgba(255, 255, 255, 255); }
+static inline u32 edCardBg() { return edIsDark() ? rgba(34, 41, 56, 255) : rgba(247, 249, 252, 255); }
+static inline u32 edSegTrack() { return edIsDark() ? rgba(20, 25, 34, 255) : rgba(238, 242, 246, 255); }
+static inline u32 edHoverBg() { return edIsDark() ? rgba(42, 51, 68, 255) : rgba(241, 245, 249, 255); }
+static inline u32 edBorder() { return edIsDark() ? rgba(46, 55, 72, 255) : rgba(223, 228, 236, 255); }
+static inline u32 edCardBorder() { return edIsDark() ? rgba(52, 62, 82, 255) : rgba(230, 235, 242, 255); }
+static inline u32 edBorderStrong() { return edIsDark() ? rgba(71, 85, 105, 255) : rgba(203, 213, 225, 255); }
+static inline u32 edInk() { return edIsDark() ? rgba(241, 245, 249, 255) : rgba(24, 32, 44, 255); }
+static inline u32 edMuted() { return edIsDark() ? rgba(148, 163, 184, 255) : rgba(96, 110, 130, 255); }
+static inline u32 edDisabledInk() { return edIsDark() ? rgba(90, 102, 122, 255) : rgba(168, 178, 194, 255); }
+static inline u32 edAccent() { return edIsDark() ? rgba(59, 130, 246, 255) : rgba(37, 99, 235, 255); }
+static inline u32 edAccentHover() { return edIsDark() ? rgba(37, 99, 235, 255) : rgba(29, 78, 216, 255); }
+static inline u32 edAccentSoft() { return edIsDark() ? rgba(30, 58, 108, 255) : rgba(239, 244, 255, 255); }
+static inline u32 edAccentRing() { return edIsDark() ? rgba(59, 130, 246, 140) : rgba(191, 219, 254, 255); }
+static inline u32 edTrackOff() { return edIsDark() ? rgba(51, 61, 79, 255) : rgba(226, 232, 240, 255); }
+static inline u32 edDividerSoft() { return edIsDark() ? rgba(42, 50, 66, 255) : rgba(237, 241, 247, 255); }
 
 // ---- Smooth Rounded Geometry & Outline-Free Typography Helpers ----
 static void edFillCircle(float cx, float cy, float r, u32 col) {
@@ -1304,8 +1557,8 @@ static EdLayout edComputeLayout(float wx, float wy, float ww, float wh) {
 	EdLayout L{};
 	L.wx = wx; L.wy = wy; L.ww = ww; L.wh = wh;
 	L.topH = 34.0f;
-	const float sideFrac = clampf(0.32f, 0.28f, 0.35f);
-	L.sideW = clampf(ww * sideFrac, 155.0f, 240.0f);
+	const float sideFrac = 0.265f;
+	L.sideW = clampf(ww * sideFrac, 146.0f, 198.0f);
 	L.canvasW = ww - L.sideW;
 	L.canvasX = wx;
 	L.canvasY = wy + L.topH;
@@ -1313,11 +1566,11 @@ static EdLayout edComputeLayout(float wx, float wy, float ww, float wh) {
 	L.sideX = wx + L.canvasW;
 	L.sideY = wy + L.topH;
 	L.sideH = wh - L.topH;
-	L.pad = 12.0f;
+	L.pad = 10.0f;
 	L.innerX = L.sideX + L.pad;
 	L.innerW = L.sideW - L.pad * 2.0f;
 
-	// Toolbar adaptive packing
+	// Toolbar adaptive packing: icon-only mode tabs + 9 compact utility icons
 	L.backX = wx + 8.0f;
 	L.backW = 24.0f;
 	L.exportW = 58.0f;
@@ -1328,16 +1581,14 @@ static EdLayout edComputeLayout(float wx, float wy, float ww, float wh) {
 	const float availMid = L.saveX - 8.0f - (L.backX + L.backW + 8.0f);
 	L.utilW = 21.0f;
 	L.utilStep = 23.0f;
-	const float utilClusterW = 7.0f * L.utilStep + 6.0f;  // 7 icons + tiny divider gap
-	const float segDesiredW = 204.0f;
-	L.segW = clampf(fminf(segDesiredW, availMid - utilClusterW - 14.0f), 144.0f, 212.0f);
+	const float utilClusterW = 9.0f * L.utilStep + 14.0f;  // 9 icons + divider gaps
+	L.segW = 128.0f;
 	L.segH = 24.0f;
 	L.segY = wy + (L.topH - L.segH) * 0.5f;
 	L.segBtnW = (L.segW - 4.0f) * 0.25f;
 
-	// Place segmented control left of utility cluster, centered-ish inside mid area
 	const float midGroupW = L.segW + 12.0f + utilClusterW;
-	const float midStart = (L.backX + L.backW + 10.0f) + fmaxf(0.0f, (availMid - midGroupW) * 0.35f);
+	const float midStart = (L.backX + L.backW + 10.0f) + fmaxf(0.0f, (availMid - midGroupW) * 0.45f);
 	L.segX = midStart;
 	L.utilX = L.segX + L.segW + 12.0f;
 
@@ -1361,10 +1612,11 @@ static EdLayout edComputeLayout(float wx, float wy, float ww, float wh) {
 }
 
 static float edUtilBtnX(const EdLayout& L, int idx) {
-	// Small visual gap between Undo/Redo (0,1), Compare/Fit/200% (2,3,4), Stamp/Hist (5,6)
+	// Visual divider gaps: Undo/Redo (0,1) | Compare/Fit/200% (2,3,4) | Stamp/Hist (5,6) | Quality/Theme (7,8)
 	float x = L.utilX + idx * L.utilStep;
 	if (idx >= 2) x += 4.0f;
 	if (idx >= 5) x += 4.0f;
+	if (idx >= 7) x += 4.0f;
 	return x;
 }
 
@@ -1387,7 +1639,8 @@ static void edCanvasRect(float wx, float wy, float ww, float wh, float* cx, floa
 enum EdIcon {
 	EI_BACK, EI_CROP, EI_MARKUP, EI_FILTERS, EI_COLOR, EI_UNDO, EI_REDO,
 	EI_ORIG, EI_FIT, EI_ZOOM, EI_STAMP, EI_HIST, EI_SAVE, EI_EXPORT,
-	EI_HIGHLIGHT, EI_ERASER, EI_LINE, EI_ARROW, EI_BOX, EI_TEXT, EI_SELECT
+	EI_HIGHLIGHT, EI_ERASER, EI_LINE, EI_ARROW, EI_BOX, EI_TEXT, EI_SELECT,
+	EI_QUALITY, EI_MOON, EI_SUN
 };
 
 static void edDrawIcon(int ic, float x, float y, float s, u32 col) {
@@ -1498,6 +1751,32 @@ static void edDrawIcon(int ic, float x, float y, float s, u32 col) {
 			gfx::tri(x + 4.3f, y + s * 0.56f, col, x + 6.0f, y + s * 0.50f, col, x + s * 0.72f, y + s - 0.9f, col);
 			gfx::tri(x + 4.3f, y + s * 0.56f, col, x + s * 0.72f, y + s - 0.9f, col, x + s * 0.56f, y + s - 0.6f, col);
 			break;
+		case EI_QUALITY: {
+			// Crisp spark/resolution gauge diamond + corner ticks
+			edRoundBorder(x + 1.2f, y + 1.6f, s - 2.4f, s - 3.2f, 1.8f, 1.1f, col);
+			gfx::rect(x + 2.8f, y + 3.4f, 2.2f, 2.2f, col);
+			gfx::rect(x + s - 5.0f, y + 3.4f, 2.2f, 2.2f, withAlpha(col, 0.55f));
+			gfx::rect(x + 2.8f, y + s - 5.6f, 2.2f, 2.2f, withAlpha(col, 0.55f));
+			gfx::rect(x + s - 5.0f, y + s - 5.6f, 2.2f, 2.2f, col);
+			break;
+		}
+		case EI_MOON: {
+			// Crescent moon: outer disc minus offset cutout tinted to toolbar surface
+			const float mr = s * 0.38f;
+			edFillCircle(cx - 0.4f, cy, mr, col);
+			edFillCircle(cx + mr * 0.52f, cy - mr * 0.30f, mr * 0.80f, edSurface());
+			break;
+		}
+		case EI_SUN: {
+			const float sr = s * 0.21f;
+			edFillCircle(cx, cy, sr, col);
+			for (int i = 0; i < 8; i++) {
+				const float a = i * 0.785398163f;
+				const float r0 = sr + 1.4f, r1 = s * 0.46f;
+				gfx::rect(cx + cosf(a) * ((r0 + r1) * 0.5f) - 0.65f, cy + sinf(a) * ((r0 + r1) * 0.5f) - 0.65f, 1.3f, 1.3f, col);
+			}
+			break;
+		}
 	}
 }
 
@@ -1519,7 +1798,7 @@ enum EdBtnStyle {
 };
 
 static void edBtn(float x, float y, float w, float h, const char* lbl, bool active, bool disabled = false, int icon = -1, const char* tip = nullptr, int style = EBS_SECONDARY, float r = 5.0f) {
-	const bool hvr = !sEdSaveModal && !sEdExportModal && edCheckHover(x, y, w, h, tip);
+	const bool hvr = !sEdSaveModal && !sEdExportModal && !sEdTextCtxOpen && edCheckHover(x, y, w, h, tip);
 	u32 bg = rgba(0, 0, 0, 0);
 	u32 bd = rgba(0, 0, 0, 0);
 	u32 fg = edInk();
@@ -1536,13 +1815,13 @@ static void edBtn(float x, float y, float w, float h, const char* lbl, bool acti
 		icCol = fg;
 	} else if (style == EBS_SEGMENT) {
 		if (active) {
-			edSoftShadow(x, y, w, h, r, 2.0f, 24.0f);
-			bg = edSurface();
+			edSoftShadow(x, y, w, h, r, 2.0f, edIsDark() ? 55.0f : 24.0f);
+			bg = edIsDark() ? edCardBg() : edSurface();
 			bd = edCardBorder();
 			fg = edInk();
 			icCol = edAccent();
 		} else {
-			bg = hvr ? rgba(255, 255, 255, 130) : rgba(0, 0, 0, 0);
+			bg = hvr ? (edIsDark() ? rgba(255, 255, 255, 20) : rgba(255, 255, 255, 130)) : rgba(0, 0, 0, 0);
 			fg = hvr ? edInk() : edMuted();
 			icCol = fg;
 		}
@@ -1635,6 +1914,21 @@ static void edSelCornersScreen(float sx, float sy, float sw, float sh, int imgW,
 	*outPivY = pcy;
 }
 
+static void edSelEdgesScreen(const float gx[4], const float gy[4], float outEx[4], float outEy[4]) {
+	// Order: 0 Top (TL-TR), 1 Right (TR-BR), 2 Bottom (BL-BR), 3 Left (TL-BL)
+	outEx[0] = (gx[0] + gx[1]) * 0.5f; outEy[0] = (gy[0] + gy[1]) * 0.5f;
+	outEx[1] = (gx[1] + gx[3]) * 0.5f; outEy[1] = (gy[1] + gy[3]) * 0.5f;
+	outEx[2] = (gx[2] + gx[3]) * 0.5f; outEy[2] = (gy[2] + gy[3]) * 0.5f;
+	outEx[3] = (gx[0] + gx[2]) * 0.5f; outEy[3] = (gy[0] + gy[2]) * 0.5f;
+}
+
+static void edTextCtxBounds(float wx, float wy, float ww, float wh, float* ox, float* oy, float* ow, float* oh) {
+	*ow = 94.0f;
+	*oh = 5.0f * 20.0f + 8.0f;
+	*ox = clampf(sEdTextCtxX, wx + 4.0f, wx + ww - *ow - 4.0f);
+	*oy = clampf(sEdTextCtxY, wy + 38.0f, wy + wh - *oh - 4.0f);
+}
+
 static void drawPhotoEditorOverlay() {
 	if (sScreen != SCREEN_PHOTO_EDITOR) return;
 	sEdTooltip = nullptr;
@@ -1643,46 +1937,44 @@ static void drawPhotoEditorOverlay() {
 	gfx::windowArea(&wx, &wy, &ww, &wh);
 	const EdLayout L = edComputeLayout(wx, wy, ww, wh);
 
-	// Light studio canvas backdrop
+	// Dual Studio canvas backdrop
 	gfx::rect(wx, wy, ww, wh, edCanvasBg());
 
-	// Crisp white top bar with hairline separator
+	// Crisp top bar with hairline separator
 	gfx::rect(wx, wy, ww, L.topH, edSurface());
 	gfx::rect(wx, wy + L.topH - 1.0f, ww, 1.0f, edBorder());
 
 	// Back button
-	edBtn(L.backX, wy + 6.0f, L.backW, 22.0f, "", false, false, EI_BACK, "Back to Gallery (Esc)", EBS_GHOST, 5.0f);
+	edBtn(L.backX, wy + 6.0f, L.backW, 22.0f, "", false, false, EI_BACK, "Back", EBS_GHOST, 5.0f);
 
-	// Centered segmented tool switcher
+	// Centered icon-only segmented tool switcher (prevents text clipping on narrow windows)
 	edRoundRect(L.segX, L.segY, L.segW, L.segH, 6.5f, edSegTrack());
-	static const char* const toolNames[4] = {"Crop", "Mark", "Filter", "Color"};
 	static const int toolIcons[4] = {EI_CROP, EI_MARKUP, EI_FILTERS, EI_COLOR};
-	static const char* const toolTips[4] = {
-		"Crop, Aspect Presets, Rotate & Flip",
-		"Markup: Select, Text, Brush, Shapes & Eraser",
-		"11 Built-In Photo Filters",
-		"12-Slider Color Correction"
-	};
+	static const char* const toolTips[4] = {"Crop", "Markup", "Filters", "Color"};
 	for (int i = 0; i < 4; i++) {
 		edBtn(L.segX + 2.0f + i * L.segBtnW, L.segY + 2.0f, L.segBtnW, L.segH - 4.0f,
-		      toolNames[i], sEdTool == i, false, toolIcons[i], toolTips[i], EBS_SEGMENT, 5.0f);
+		      "", sEdTool == i, false, toolIcons[i], toolTips[i], EBS_SEGMENT, 5.0f);
 	}
 
-	// Utility ghost icon cluster
+	// Utility ghost icon cluster (with Preview Quality & Moon/Sun Theme toggle)
 	const float uY = wy + 6.5f;
-	edBtn(edUtilBtnX(L, 0), uY, L.utilW, 21.0f, "", false, sEdUndo.empty(), EI_UNDO, "Undo (Ctrl+Z)", EBS_GHOST, 4.5f);
-	edBtn(edUtilBtnX(L, 1), uY, L.utilW, 21.0f, "", false, sEdRedo.empty(), EI_REDO, "Redo (Ctrl+Y)", EBS_GHOST, 4.5f);
+	static const char* const kQualTips[3] = {"Preview Quality (100%)", "Preview Quality (75%)", "Preview Quality (50%)"};
+	edBtn(edUtilBtnX(L, 0), uY, L.utilW, 21.0f, "", false, sEdUndo.empty(), EI_UNDO, "Undo", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 1), uY, L.utilW, 21.0f, "", false, sEdRedo.empty(), EI_REDO, "Redo", EBS_GHOST, 4.5f);
 	gfx::rect(edUtilBtnX(L, 1) + L.utilW + 2.5f, wy + 10.0f, 1.0f, 14.0f, edBorder());
-	edBtn(edUtilBtnX(L, 2), uY, L.utilW, 21.0f, "", sEdCompareHeld, false, EI_ORIG, "Hold: Compare Original (\\)", EBS_GHOST, 4.5f);
-	edBtn(edUtilBtnX(L, 3), uY, L.utilW, 21.0f, "", sEdZoom <= 1.01f, false, EI_FIT, "Zoom to Fit", EBS_GHOST, 4.5f);
-	edBtn(edUtilBtnX(L, 4), uY, L.utilW, 21.0f, "", fabsf(sEdZoom - 2.0f) < 0.05f, false, EI_ZOOM, "Zoom 200% (Middle-Click Drag to Pan)", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 2), uY, L.utilW, 21.0f, "", sEdCompareHeld, false, EI_ORIG, "Original", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 3), uY, L.utilW, 21.0f, "", sEdZoom <= 1.01f, false, EI_FIT, "Fit", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 4), uY, L.utilW, 21.0f, "", fabsf(sEdZoom - 2.0f) < 0.05f, false, EI_ZOOM, "Zoom 200%", EBS_GHOST, 4.5f);
 	gfx::rect(edUtilBtnX(L, 4) + L.utilW + 2.5f, wy + 10.0f, 1.0f, 14.0f, edBorder());
-	edBtn(edUtilBtnX(L, 5), uY, L.utilW, 21.0f, "", sEdParams.stampOn, false, EI_STAMP, "Toggle Corner Watermark", EBS_GHOST, 4.5f);
-	edBtn(edUtilBtnX(L, 6), uY, L.utilW, 21.0f, "", sEdParams.showHist, false, EI_HIST, "Toggle RGB Histogram", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 5), uY, L.utilW, 21.0f, "", sEdParams.stampOn, false, EI_STAMP, "Watermark", EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 6), uY, L.utilW, 21.0f, "", sEdParams.showHist, false, EI_HIST, "Histogram", EBS_GHOST, 4.5f);
+	gfx::rect(edUtilBtnX(L, 6) + L.utilW + 2.5f, wy + 10.0f, 1.0f, 14.0f, edBorder());
+	edBtn(edUtilBtnX(L, 7), uY, L.utilW, 21.0f, "", gSave.edPreviewQual != 0, false, EI_QUALITY, kQualTips[gSave.edPreviewQual % 3], EBS_GHOST, 4.5f);
+	edBtn(edUtilBtnX(L, 8), uY, L.utilW, 21.0f, "", false, false, edIsDark() ? EI_MOON : EI_SUN, edIsDark() ? "Dark Theme" : "Light Theme", EBS_GHOST, 4.5f);
 
 	// Right action buttons: secondary Save + primary Cobalt Export
-	edBtn(L.saveX, wy + 6.0f, L.saveW, 22.0f, "Save", false, false, EI_SAVE, "Save Copy or Overwrite", EBS_SECONDARY, 5.5f);
-	edBtn(L.exportX, wy + 6.0f, L.exportW, 22.0f, "Export", true, false, EI_EXPORT, "Export PNG / JPEG / WebP / HDR", EBS_PRIMARY, 5.5f);
+	edBtn(L.saveX, wy + 6.0f, L.saveW, 22.0f, "Save", false, false, EI_SAVE, "Save", EBS_SECONDARY, 5.5f);
+	edBtn(L.exportX, wy + 6.0f, L.exportW, 22.0f, "Export", true, false, EI_EXPORT, "Export", EBS_PRIMARY, 5.5f);
 
 	// Canvas workspace with soft drop-shadow framed photo (read front ping-pong buffer only)
 	float cx, cy, cw, ch, sx, sy, sw, sh;
@@ -1690,12 +1982,12 @@ static void drawPhotoEditorOverlay() {
 	gfx::setClip(cx, cy, cw, ch);
 	void* showTex = sEdCompareHeld ? sEdOrigTex : sEdPreviewTex[sEdPrevTexIdx];
 	if (showTex) {
-		edSoftShadow(sx, sy, sw, sh, 2.0f, 5.0f, 44.0f);
-		gfx::rect(sx - 1.0f, sy - 1.0f, sw + 2.0f, sh + 2.0f, edSurface());
+		edSoftShadow(sx, sy, sw, sh, 2.0f, 5.0f, edIsDark() ? 75.0f : 44.0f);
+		gfx::rect(sx - 1.0f, sy - 1.0f, sw + 2.0f, sh + 2.0f, edIsDark() ? edBorder() : edSurface());
 		gfx::drawExternal(showTex, sx, sy, sw, sh);
 	}
 
-	// Live Text Box focus frame & blinking caret while editing
+	// Live Text Box focus frame, character selection highlight & blinking caret
 	if (!sEdCompareHeld && sEdEditTextIdx >= 0 && sEdEditTextIdx < (int)sEdStrokes.size() && sEdPrevW > 0 && sEdPrevH > 0) {
 		const auto& st = sEdStrokes[sEdEditTextIdx];
 		if (st.kind == MK_TEXT && !st.pts.empty()) {
@@ -1708,6 +2000,25 @@ static void drawPhotoEditorOverlay() {
 			const float hw = fmaxf(10.0f, tw * 0.5f * fabsf(st.scaleX) * kx) + 5.0f;
 			const float hh = fmaxf(9.0f, th * 0.5f * fabsf(st.scaleY) * ky) + 4.0f;
 			const float cs = cosf(st.rot), sn = sinf(st.rot);
+			// Draw translucent Cobalt selection highlight behind selected chars
+			const int len = (int)st.text.size();
+			const int s0 = std::max(0, std::min(len, std::min(sEdTextSelAnchor, sEdTextCaret)));
+			const int s1 = std::max(0, std::min(len, std::max(sEdTextSelAnchor, sEdTextCaret)));
+			if (s1 > s0) {
+				const float sx0 = edSansOffsetX(st.text.c_str(), pxH, s0) * st.scaleX * kx;
+				const float sx1 = edSansOffsetX(st.text.c_str(), pxH, s1) * st.scaleX * kx;
+				const float shh = fmaxf(6.0f, th * 0.48f * fabsf(st.scaleY) * ky);
+				const u32 selCol = withAlpha(edAccent(), 0.32f);
+				const float lxA = fminf(sx0, sx1), lxB = fmaxf(sx0, sx1);
+				float qx[4], qy[4];
+				const float qlx[4] = {lxA, lxB, lxB, lxA}, qly[4] = {-shh, -shh, shh, shh};
+				for (int i = 0; i < 4; i++) {
+					qx[i] = pcx + qlx[i] * cs - qly[i] * sn;
+					qy[i] = pcy + qlx[i] * sn + qly[i] * cs;
+				}
+				gfx::tri(qx[0], qy[0], selCol, qx[1], qy[1], selCol, qx[2], qy[2], selCol);
+				gfx::tri(qx[0], qy[0], selCol, qx[2], qy[2], selCol, qx[3], qy[3], selCol);
+			}
 			float bx[4], by[4];
 			const float lx[4] = {-hw, hw, hw, -hw}, ly[4] = {-hh, -hh, hh, hh};
 			for (int i = 0; i < 4; i++) {
@@ -1716,7 +2027,8 @@ static void drawPhotoEditorOverlay() {
 			}
 			for (int i = 0; i < 4; i++) edDrawLineSegScreen(bx[i], by[i], bx[(i + 1) & 3], by[(i + 1) & 3], 1.4f, edAccent());
 			if (fmodf(sEdCaretBlinkT, 1.0f) < 0.55f) {
-				const float careX = (tw * 0.5f * st.scaleX * kx) + 2.0f;
+				const int cIdx = std::max(0, std::min(len, sEdTextCaret));
+				const float careX = edSansOffsetX(st.text.c_str(), pxH, cIdx) * st.scaleX * kx + (len == 0 ? 0.0f : 1.0f);
 				const float chh = fmaxf(6.0f, th * 0.45f * fabsf(st.scaleY) * ky);
 				edDrawLineSegScreen(pcx + careX * cs - (-chh) * sn, pcy + careX * sn + (-chh) * cs,
 				                    pcx + careX * cs - chh * sn, pcy + careX * sn + chh * cs, 1.5f, edAccent());
@@ -1724,8 +2036,8 @@ static void drawPhotoEditorOverlay() {
 		}
 	}
 
-	// Free Transform Gizmo on Selector tool
-	if (sEdTool == PT_MARKUP && sEdMarkupKind == MK_SELECT && !sEdCompareHeld) {
+	// Free Transform Gizmo on Selector tool (corners + side-edge midpoint handles on shapes/brush strokes)
+	if (sEdTool == PT_MARKUP && sEdMarkupKind == MK_SELECT && !sEdCompareHeld && sEdEditTextIdx < 0) {
 		if (!sEdSelIds.empty() && sEdPrevW > 0 && sEdPrevH > 0) {
 			float gx[4], gy[4], rx, ry, px, py;
 			edSelCornersScreen(sx, sy, sw, sh, sEdPrevW, sEdPrevH, gx, gy, &rx, &ry, &px, &py);
@@ -1738,6 +2050,16 @@ static void drawPhotoEditorOverlay() {
 			edFillCircle(rx, ry + 0.8f, 5.2f, rgba(15, 23, 42, 55));
 			edFillCircle(rx, ry, 4.7f, edSurface());
 			edRoundBorder(rx - 4.7f, ry - 4.7f, 9.4f, 9.4f, 4.7f, 1.4f, edAccent());
+			// Side-edge midpoint handles (for non-uniform 1-axis stretch on shapes/brush strokes)
+			const bool isSingleText = (sEdSelIds.size() == 1 && sEdStrokes[sEdSelIds[0]].kind == MK_TEXT);
+			if (!isSingleText) {
+				float ex[4], ey[4];
+				edSelEdgesScreen(gx, gy, ex, ey);
+				for (int i = 0; i < 4; i++) {
+					edFillCircle(ex[i], ey[i], 3.4f, edSurface());
+					edRoundBorder(ex[i] - 3.4f, ey[i] - 3.4f, 6.8f, 6.8f, 3.4f, 1.2f, edAccent());
+				}
+			}
 			for (int i = 0; i < 4; i++) {
 				edFillCircle(gx[i], gy[i] + 0.8f, 4.9f, rgba(15, 23, 42, 55));
 				edFillCircle(gx[i], gy[i], 4.4f, edSurface());
@@ -1822,16 +2144,16 @@ static void drawPhotoEditorOverlay() {
 		const float phx = L.zoomX + L.zoomW + 8.0f;
 		const char* hint = "Middle-click drag to pan";
 		const float phw = gfx::textWidth(hint, 0.21f) + 14.0f;
-		edRoundRect(phx, L.zoomY + 1.0f, phw, L.zoomH - 2.0f, 9.0f, rgba(255, 255, 255, 220));
+		edRoundRect(phx, L.zoomY + 1.0f, phw, L.zoomH - 2.0f, 9.0f, withAlpha(edSurface(), 0.88f));
 		edRoundBorder(phx, L.zoomY + 1.0f, phw, L.zoomH - 2.0f, 9.0f, 1.0f, edCardBorder());
 		gfx::textPlain(hint, phx + phw * 0.5f, edTextMidY(L.zoomY + 1.0f, L.zoomH - 2.0f, 0.21f), 0.21f, edMuted(), ALIGN_CENTER);
 	}
 
-	// Optional frosted white RGB Histogram card
+	// Optional frosted RGB Histogram card
 	if (sEdParams.showHist) {
 		const float hx = cx + cw - 118.0f, hy = cy + ch - 56.0f, hw = 106.0f, hh = 46.0f;
-		edSoftShadow(hx, hy, hw, hh, 6.0f, 3.0f, 26.0f);
-		edRoundRect(hx, hy, hw, hh, 6.0f, rgba(255, 255, 255, 242));
+		edSoftShadow(hx, hy, hw, hh, 6.0f, 3.0f, edIsDark() ? 55.0f : 26.0f);
+		edRoundRect(hx, hy, hw, hh, 6.0f, withAlpha(edSurface(), 0.94f));
 		edRoundBorder(hx, hy, hw, hh, 6.0f, 1.0f, edBorder());
 		int maxBin = 1;
 		for (int c = 0; c < 3; c++)
@@ -2061,21 +2383,44 @@ static void drawPhotoEditorOverlay() {
 		edBtn(px + pw - 102.0f, py + ph - 32.0f, 86.0f, 24.0f, "Export...", true, sEdAwaitingDialog, EI_EXPORT, nullptr, EBS_PRIMARY, 5.5f);
 	}
 
-	// Crisp dark-slate floating tooltip pill
-	if (sEdTooltip && !sEdSaveModal && !sEdExportModal) {
+	// Theme-matched right-click text box context menu
+	if (sEdTextCtxOpen && !sEdSaveModal && !sEdExportModal) {
+		float mx, my, mw, mh;
+		edTextCtxBounds(wx, wy, ww, wh, &mx, &my, &mw, &mh);
+		edSoftShadow(mx, my, mw, mh, 7.0f, 4.0f, edIsDark() ? 70.0f : 38.0f);
+		edRoundRect(mx, my, mw, mh, 7.0f, edSurface());
+		edRoundBorder(mx, my, mw, mh, 7.0f, 1.0f, edBorderStrong());
+		static const char* const kCtxLbl[5] = {"Cut", "Copy", "Paste", "Select All", "Delete"};
+		const bool hasSel = (sEdEditTextIdx >= 0 && sEdTextSelAnchor != sEdTextCaret);
+		char clipTmp[8] = {};
+		const bool hasClip = port::clipboardGet(clipTmp, sizeof clipTmp);
+		for (int i = 0; i < 5; i++) {
+			const float iy = my + 4.0f + i * 20.0f;
+			const bool dis = (i == 0 && !hasSel) || (i == 1 && !hasSel) || (i == 2 && !hasClip);
+			const bool hvr = !dis && sEdHoverX >= mx + 4.0f && sEdHoverX <= mx + mw - 4.0f && sEdHoverY >= iy && sEdHoverY <= iy + 19.0f;
+			if (hvr) edRoundRect(mx + 4.0f, iy, mw - 8.0f, 19.0f, 4.5f, edAccentSoft());
+			const u32 fg = dis ? edDisabledInk() : (i == 4 ? rgba(220, 68, 68, 255) : (hvr ? edAccent() : edInk()));
+			gfx::textPlain(kCtxLbl[i], mx + 11.0f, edTextMidY(iy, 19.0f, 0.23f), 0.23f, fg, ALIGN_LEFT);
+		}
+	}
+
+	// Crisp floating tooltip pill (adapts to Light/Dark theme)
+	if (sEdTooltip && !sEdSaveModal && !sEdExportModal && !sEdTextCtxOpen) {
 		const float tw = gfx::textWidth(sEdTooltip, 0.22f) + 14.0f;
 		const float tx0 = clampf(sEdTipX - tw * 0.5f, wx + 6.0f, wx + ww - tw - 6.0f);
 		const float ty0 = clampf(sEdTipY, wy + 4.0f, wy + wh - 22.0f);
+		const u32 tipBg = edIsDark() ? rgba(51, 65, 85, 248) : rgba(30, 41, 59, 248);
 		edSoftShadow(tx0, ty0, tw, 16.0f, 5.0f, 2.5f, 36.0f);
-		edRoundRect(tx0, ty0, tw, 16.0f, 5.0f, rgba(30, 41, 59, 248));
+		edRoundRect(tx0, ty0, tw, 16.0f, 5.0f, tipBg);
 		gfx::textPlain(sEdTooltip, tx0 + tw * 0.5f, edTextMidY(ty0, 16.0f, 0.22f), 0.22f, WHITE, ALIGN_CENTER);
 	}
 
 	if (sEdToastT > 0.0f && sEdToast[0]) {
 		const float tw = gfx::textWidth(sEdToast, 0.26f) + 20.0f;
 		const float tx0 = wx + (ww - tw) * 0.5f, ty0 = wy + wh - 30.0f;
+		const u32 tstBg = edIsDark() ? rgba(51, 65, 85, 248) : rgba(30, 41, 59, 248);
 		edSoftShadow(tx0, ty0, tw, 20.0f, 10.0f, 3.0f, 40.0f);
-		edRoundRect(tx0, ty0, tw, 20.0f, 10.0f, rgba(30, 41, 59, 248));
+		edRoundRect(tx0, ty0, tw, 20.0f, 10.0f, tstBg);
 		gfx::textPlain(sEdToast, wx + ww * 0.5f, edTextMidY(ty0, 20.0f, 0.26f), 0.26f, WHITE, ALIGN_CENTER);
 	}
 }
@@ -2115,6 +2460,150 @@ static void edDeleteSelected() {
 	sEdExpEstDirty = true;
 }
 
+static bool edTextDeleteSelection(std::string& s) {
+	const int len = (int)s.size();
+	const int s0 = std::max(0, std::min(len, std::min(sEdTextSelAnchor, sEdTextCaret)));
+	const int s1 = std::max(0, std::min(len, std::max(sEdTextSelAnchor, sEdTextCaret)));
+	if (s1 <= s0) return false;
+	s.erase((size_t)s0, (size_t)(s1 - s0));
+	sEdTextCaret = sEdTextSelAnchor = s0;
+	return true;
+}
+
+static void edTextInsertStr(std::string& s, const char* ins) {
+	if (!ins) return;
+	edTextDeleteSelection(s);
+	for (const char* p = ins; *p && s.size() < 120; p++) {
+		const unsigned char c = (unsigned char)*p;
+		if (c < 32 || c >= 127) continue;
+		s.insert((size_t)std::max(0, std::min((int)s.size(), sEdTextCaret)), 1, (char)c);
+		sEdTextCaret++;
+		sEdTextSelAnchor = sEdTextCaret;
+	}
+}
+
+static void edTextExecCtx(int item) {
+	if (sEdEditTextIdx < 0 || sEdEditTextIdx >= (int)sEdStrokes.size()) return;
+	std::string& s = sEdStrokes[sEdEditTextIdx].text;
+	const int len = (int)s.size();
+	const int s0 = std::max(0, std::min(len, std::min(sEdTextSelAnchor, sEdTextCaret)));
+	const int s1 = std::max(0, std::min(len, std::max(sEdTextSelAnchor, sEdTextCaret)));
+	if (item == 0 && s1 > s0) {  // Cut
+		port::clipboardSet(s.substr((size_t)s0, (size_t)(s1 - s0)).c_str());
+		edTextDeleteSelection(s);
+	} else if (item == 1 && s1 > s0) {  // Copy
+		port::clipboardSet(s.substr((size_t)s0, (size_t)(s1 - s0)).c_str());
+	} else if (item == 2) {  // Paste
+		char clip[256] = {};
+		if (port::clipboardGet(clip, sizeof clip)) edTextInsertStr(s, clip);
+	} else if (item == 3) {  // Select All
+		sEdTextSelAnchor = 0;
+		sEdTextCaret = (int)s.size();
+	} else if (item == 4) {  // Delete
+		const int delIdx = sEdEditTextIdx;
+		port::textEdStop();
+		sEdEditTextIdx = -1;
+		sEdTextCaret = sEdTextSelAnchor = 0;
+		sEdTextSelecting = false;
+		sEdTextCtxOpen = false;
+		if (delIdx >= 0 && delIdx < (int)sEdStrokes.size()) {
+			edPushUndo();
+			sEdStrokes.erase(sEdStrokes.begin() + delIdx);
+		}
+		sEdSelIds.clear();
+		sEdMarkupDirty = true;
+		sEdExpEstDirty = true;
+		return;
+	}
+	sEdTextCtxOpen = false;
+	sEdCaretBlinkT = 0.0f;
+	sEdMarkupDirty = true;
+	sEdExpEstDirty = true;
+}
+
+static bool edHandleTextKey(const port::TextKeyEvent& ev) {
+	if (sEdEditTextIdx < 0 || sEdEditTextIdx >= (int)sEdStrokes.size()) return false;
+	std::string& s = sEdStrokes[sEdEditTextIdx].text;
+	const int len = (int)s.size();
+	sEdTextCaret = std::max(0, std::min(len, sEdTextCaret));
+	sEdTextSelAnchor = std::max(0, std::min(len, sEdTextSelAnchor));
+	bool changed = false;
+	switch (ev.code) {
+		case port::TKEY_CHAR:
+			if (ev.ch >= 32 && ev.ch < 127) {
+				char buf[2] = {ev.ch, 0};
+				edTextInsertStr(s, buf);
+				changed = true;
+			}
+			break;
+		case port::TKEY_LEFT:
+			if (!ev.shift && sEdTextCaret != sEdTextSelAnchor) {
+				sEdTextCaret = sEdTextSelAnchor = std::min(sEdTextCaret, sEdTextSelAnchor);
+			} else {
+				if (sEdTextCaret > 0) sEdTextCaret--;
+				if (!ev.shift) sEdTextSelAnchor = sEdTextCaret;
+			}
+			break;
+		case port::TKEY_RIGHT:
+			if (!ev.shift && sEdTextCaret != sEdTextSelAnchor) {
+				sEdTextCaret = sEdTextSelAnchor = std::max(sEdTextCaret, sEdTextSelAnchor);
+			} else {
+				if (sEdTextCaret < len) sEdTextCaret++;
+				if (!ev.shift) sEdTextSelAnchor = sEdTextCaret;
+			}
+			break;
+		case port::TKEY_HOME:
+			sEdTextCaret = 0;
+			if (!ev.shift) sEdTextSelAnchor = 0;
+			break;
+		case port::TKEY_END:
+			sEdTextCaret = len;
+			if (!ev.shift) sEdTextSelAnchor = len;
+			break;
+		case port::TKEY_BACKSPACE:
+			if (edTextDeleteSelection(s)) changed = true;
+			else if (sEdTextCaret > 0) {
+				s.erase((size_t)(sEdTextCaret - 1), 1);
+				sEdTextCaret--;
+				sEdTextSelAnchor = sEdTextCaret;
+				changed = true;
+			}
+			break;
+		case port::TKEY_DELETE:
+			if (edTextDeleteSelection(s)) changed = true;
+			else if (sEdTextCaret < len) {
+				s.erase((size_t)sEdTextCaret, 1);
+				changed = true;
+			}
+			break;
+		case port::TKEY_SELECT_ALL:
+			sEdTextSelAnchor = 0;
+			sEdTextCaret = len;
+			break;
+		case port::TKEY_COPY:
+			edTextExecCtx(1);
+			return false;
+		case port::TKEY_CUT:
+			edTextExecCtx(0);
+			return false;
+		case port::TKEY_PASTE:
+			edTextExecCtx(2);
+			return false;
+		case port::TKEY_ENTER:
+		case port::TKEY_ESC:
+			edCommitTextEdit();
+			return true;
+		default:
+			break;
+	}
+	sEdCaretBlinkT = 0.0f;
+	if (changed) {
+		sEdMarkupDirty = true;
+		sEdExpEstDirty = true;
+	}
+	return false;
+}
+
 static void updatePhotoEditor(const Input& in, bool wasTouching) {
 	if (sEdToastT > 0.0f) sEdToastT = fmaxf(0.0f, sEdToastT - kDt);
 	sEdCaretBlinkT += kDt;
@@ -2128,19 +2617,14 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		if (sEdBaseDirty || sEdMarkupDirty) edRebuildPreview();
 	};
 
-	// Poll active Sans-Serif text box live while typing
+	// Poll rich Sans-Serif text-box key events live while editing
 	if (sEdEditTextIdx >= 0 && sEdEditTextIdx < (int)sEdStrokes.size()) {
-		char tbuf[128] = {};
-		const int st = port::textPoll(tbuf, sizeof tbuf);
-		if (sEdStrokes[sEdEditTextIdx].text != tbuf) {
-			sEdStrokes[sEdEditTextIdx].text = tbuf;
-			sEdMarkupDirty = true;
-			sEdExpEstDirty = true;
-		}
-		if (st == 1 || st == -1) {
-			edCommitTextEdit();
-			finish();
-			return;
+		port::TextKeyEvent ev{};
+		while (port::textEdPoll(&ev)) {
+			if (edHandleTextKey(ev)) {
+				finish();
+				return;
+			}
 		}
 	}
 
@@ -2245,6 +2729,29 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		return;
 	}
 
+	// Right-click text context menu interaction
+	if (sEdTextCtxOpen) {
+		if ((in.down & KEY_B) || (in.editorCmd & 32)) {
+			sEdTextCtxOpen = false;
+			finish();
+			return;
+		}
+		if (tap) {
+			float mx, my, mw, mh;
+			edTextCtxBounds(wx, wy, ww, wh, &mx, &my, &mw, &mh);
+			if (in.tx >= mx && in.tx <= mx + mw && in.ty >= my && in.ty <= my + mh) {
+				const int item = (int)((in.ty - (my + 4.0f)) / 20.0f);
+				if (item >= 0 && item < 5) edTextExecCtx(item);
+			} else {
+				sEdTextCtxOpen = false;
+			}
+			finish();
+			return;
+		}
+		finish();
+		return;
+	}
+
 	if ((in.down & KEY_B) || (in.editorCmd & 32)) {
 		edCommitTextEdit();
 		audio::click(0.5f);
@@ -2272,7 +2779,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 				return;
 			}
 		}
-		for (int i = 0; i < 7; i++) {
+		for (int i = 0; i < 9; i++) {
 			const float ux = edUtilBtnX(L, i);
 			if (in.tx >= ux && in.tx <= ux + L.utilW) {
 				if (i == 0) edDoUndo();
@@ -2282,6 +2789,18 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 				else if (i == 4) edZoomAt(2.0f, L.canvasX + L.canvasW * 0.5f, L.canvasY + L.canvasH * 0.5f, wx, wy, ww, wh);
 				else if (i == 5) { edPushUndo(); sEdParams.stampOn = !sEdParams.stampOn; sEdMarkupDirty = true; }
 				else if (i == 6) sEdParams.showHist = !sEdParams.showHist;
+				else if (i == 7) {
+					static const char* const kQMsg[3] = {"Preview: 100%", "Preview: 75%", "Preview: 50%"};
+					gSave.edPreviewQual = (u8)((gSave.edPreviewQual + 1) % 3);
+					saveWrite();
+					edRebuildProxyTexture();
+					edToast(kQMsg[gSave.edPreviewQual]);
+					audio::click(0.45f);
+				} else if (i == 8) {
+					gSave.edDarkTheme = (u8)(gSave.edDarkTheme ? 0 : 1);
+					saveWrite();
+					audio::click(0.45f);
+				}
 				finish();
 				return;
 			}
@@ -2377,6 +2896,65 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		return;
 	}
 
+	// Right-click on any MK_TEXT box (or while editing) opens the theme-matched context menu
+	if (in.rightDown && inCanvas && sEdTool == PT_MARKUP && !sEdCompareHeld) {
+		const float rpu = clampf((in.rx - sx) / fmaxf(1.0f, sw), 0.0f, 1.0f) * imgW;
+		const float rpv = clampf((in.ry - sy) / fmaxf(1.0f, sh), 0.0f, 1.0f) * imgH;
+		int rHit = -1;
+		for (int i = (int)sEdStrokes.size() - 1; i >= 0; i--) {
+			if (sEdStrokes[i].kind == MK_TEXT && edStrokeHit(sEdStrokes[i], imgW, imgH, rpu, rpv, 8.0f)) { rHit = i; break; }
+		}
+		if (rHit >= 0) {
+			if (sEdEditTextIdx != rHit) {
+				edCommitTextEdit();
+				for (int i = (int)sEdStrokes.size() - 1; i >= 0; i--) {
+					if (sEdStrokes[i].kind == MK_TEXT && edStrokeHit(sEdStrokes[i], imgW, imgH, rpu, rpv, 8.0f)) { rHit = i; break; }
+				}
+				if (rHit >= 0 && rHit < (int)sEdStrokes.size()) edStartTextEdit(rHit, false);
+			}
+			sEdTextCtxOpen = true;
+			sEdTextCtxX = (float)in.rx;
+			sEdTextCtxY = (float)in.ry;
+			finish();
+			return;
+		}
+	}
+
+	// Active text-box pointer caret placement & drag selection
+	if (sEdTool == PT_MARKUP && sEdEditTextIdx >= 0 && sEdEditTextIdx < (int)sEdStrokes.size()) {
+		const auto& st = sEdStrokes[sEdEditTextIdx];
+		if (st.kind == MK_TEXT && !st.pts.empty()) {
+			const float pxH = fmaxf(10.0f, st.size * 1.4f * ((float)imgW / 1000.0f));
+			const float tcx = (st.pts[0].u + st.offU) * imgW;
+			const float tcy = (st.pts[0].v + st.offV) * imgH;
+			const float cs = cosf(-st.rot), sn = sinf(-st.rot);
+			auto localXAt = [&](float px, float py) {
+				const float dx = px - tcx, dy = py - tcy;
+				const float lx = dx * cs - dy * sn;
+				return fabsf(st.scaleX) > 0.05f ? (lx / st.scaleX) : lx;
+			};
+			if (tap && inCanvas && edStrokeHit(st, imgW, imgH, ppx, ppy, 8.0f)) {
+				const int idx = edSansCharIndexAtX(st.text.c_str(), pxH, localXAt(ppx, ppy));
+				sEdTextCaret = idx;
+				if (!in.shiftHeld) sEdTextSelAnchor = idx;
+				sEdTextSelecting = true;
+				sEdCaretBlinkT = 0.0f;
+				finish();
+				return;
+			}
+			if (sEdTextSelecting) {
+				if (in.touching) {
+					sEdTextCaret = edSansCharIndexAtX(st.text.c_str(), pxH, localXAt(ppx, ppy));
+					sEdCaretBlinkT = 0.0f;
+				} else {
+					sEdTextSelecting = false;
+				}
+				finish();
+				return;
+			}
+		}
+	}
+
 	// Markup Text tool: click existing text box to re-edit, or click canvas to create a new Sans Serif text box
 	if (sEdTool == PT_MARKUP && sEdMarkupKind == MK_TEXT && inCanvas && tap) {
 		int hitIdx = -1;
@@ -2389,17 +2967,10 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		if (hitIdx >= 0) {
 			if (sEdEditTextIdx != hitIdx) {
 				edCommitTextEdit();
-				// Recheck index if commit deleted an empty stroke before hitIdx
 				for (int i = (int)sEdStrokes.size() - 1; i >= 0; i--) {
 					if (sEdStrokes[i].kind == MK_TEXT && edStrokeHit(sEdStrokes[i], imgW, imgH, ppx, ppy, 6.0f)) { hitIdx = i; break; }
 				}
-				if (hitIdx >= 0 && hitIdx < (int)sEdStrokes.size()) {
-					sEdEditTextIdx = hitIdx;
-					sEdColorIdx = sEdStrokes[hitIdx].colorIdx & 3;
-					sEdBrushSize = clampf(sEdStrokes[hitIdx].size, 2.0f, 30.0f);
-					port::textStart(sEdStrokes[hitIdx].text.c_str(), 120, false, "Text");
-					sEdCaretBlinkT = 0.0f;
-				}
+				if (hitIdx >= 0 && hitIdx < (int)sEdStrokes.size()) edStartTextEdit(hitIdx, false);
 			}
 		} else {
 			edCommitTextEdit();
@@ -2410,19 +2981,39 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 			st.size = fmaxf(12.0f, sEdBrushSize);
 			st.pts.push_back({u, v});
 			sEdStrokes.push_back(st);
-			sEdEditTextIdx = (int)sEdStrokes.size() - 1;
-			sEdSelIds = {sEdEditTextIdx};
-			sEdCaretBlinkT = 0.0f;
-			port::textStart("", 120, false, "Text");
+			edStartTextEdit((int)sEdStrokes.size() - 1, false);
 			sEdMarkupDirty = true;
 		}
 		finish();
 		return;
 	}
 
-	// Markup Selector & Free Transform tool
+	// Markup Selector & Free Transform tool (proportional corner scale by default, Shift = free, edge handles = 1-axis)
 	if (sEdTool == PT_MARKUP && sEdMarkupKind == MK_SELECT) {
 		if (tap && inCanvas) {
+			// If clicking outside an active text box, commit text editing first
+			if (sEdEditTextIdx >= 0) {
+				edCommitTextEdit();
+				edRecomputeSelGroup(imgW, imgH);
+			}
+			// Check double-click on a MK_TEXT item to enter text editing mode immediately
+			int dblTextHit = -1;
+			for (int i = (int)sEdStrokes.size() - 1; i >= 0; i--) {
+				if (sEdStrokes[i].kind == MK_TEXT && edStrokeHit(sEdStrokes[i], imgW, imgH, ppx, ppy, 6.0f)) { dblTextHit = i; break; }
+			}
+			const bool isDbl = (dblTextHit >= 0 && dblTextHit == sEdLastClickHit &&
+			                    (sTime - sEdLastClickT) < 0.38f &&
+			                    hypotf((float)in.tx - sEdLastClickX, (float)in.ty - sEdLastClickY) < 10.0f);
+			sEdLastClickT = sTime;
+			sEdLastClickX = (float)in.tx;
+			sEdLastClickY = (float)in.ty;
+			sEdLastClickHit = dblTextHit;
+			if (isDbl) {
+				edStartTextEdit(dblTextHit, false);
+				finish();
+				return;
+			}
+
 			int started = 0;
 			// 1) Check active Free Transform gizmo handles first
 			if (!sEdSelIds.empty()) {
@@ -2435,13 +3026,23 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 				} else {
 					for (int i = 0; i < 4; i++) {
 						if (hypotf(in.tx - gx[i], in.ty - gy[i]) <= 10.0f) {
-							started = 3 + i;  // scale corners TL/TR/BL/BR
+							started = 3 + i;  // corner scale TL(3)/TR(4)/BL(5)/BR(6)
+							break;
+						}
+					}
+				}
+				const bool isSingleText = (sEdSelIds.size() == 1 && sEdStrokes[sEdSelIds[0]].kind == MK_TEXT);
+				if (!started && !isSingleText) {
+					float ex[4], ey[4];
+					edSelEdgesScreen(gx, gy, ex, ey);
+					for (int i = 0; i < 4; i++) {
+						if (hypotf(in.tx - ex[i], in.ty - ey[i]) <= 8.5f) {
+							started = 8 + i;  // edge midpoint T(8)/R(9)/B(10)/L(11)
 							break;
 						}
 					}
 				}
 				if (!started) {
-					// Check inside rotated box -> move
 					const float dx = in.tx - pivX, dy = in.ty - pivY;
 					const float cs = cosf(-sEdSelRot), sn = sinf(-sEdSelRot);
 					const float lx = dx * cs - dy * sn;
@@ -2484,11 +3085,33 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 			sEdSelDragStartX = ppx;
 			sEdSelDragStartY = ppy;
 			sEdSelOrigStrokes = sEdStrokes;
-			sEdSelUndoPending = (started >= 1 && started <= 6);
+			sEdSelUndoPending = (started >= 1 && started != 7);
 			edRecomputeSelGroup(imgW, imgH);
-			// Keep pivot at drag start so rotate/scale never drifts
-			if (started >= 1 && started <= 6) {
+			if (started >= 1 && started != 7) {
+				sEdSelOrigPivX = sEdSelPivotX;
+				sEdSelOrigPivY = sEdSelPivotY;
+				sEdSelOrigHW = sEdSelHW;
+				sEdSelOrigHH = sEdSelHH;
 				sEdSelOrigRot = sEdSelRot;
+				// Anchor opposite corner/edge in local & world image-pixel space
+				float aLX = 0.0f, aLY = 0.0f;
+				if (started == 3) { aLX = sEdSelOrigHW; aLY = sEdSelOrigHH; }         // TL drag -> anchor BR
+				else if (started == 4) { aLX = -sEdSelOrigHW; aLY = sEdSelOrigHH; }   // TR drag -> anchor BL
+				else if (started == 5) { aLX = sEdSelOrigHW; aLY = -sEdSelOrigHH; }   // BL drag -> anchor TR
+				else if (started == 6) { aLX = -sEdSelOrigHW; aLY = -sEdSelOrigHH; }  // BR drag -> anchor TL
+				else if (started == 8) { aLX = 0.0f; aLY = sEdSelOrigHH; }            // Top edge -> anchor Bottom
+				else if (started == 9) { aLX = -sEdSelOrigHW; aLY = 0.0f; }           // Right edge -> anchor Left
+				else if (started == 10) { aLX = 0.0f; aLY = -sEdSelOrigHH; }          // Bottom edge -> anchor Top
+				else if (started == 11) { aLX = sEdSelOrigHW; aLY = 0.0f; }           // Left edge -> anchor Right
+				sEdSelAnchorLX = aLX;
+				sEdSelAnchorLY = aLY;
+				const float rcs = cosf(sEdSelOrigRot), rsn = sinf(sEdSelOrigRot);
+				sEdSelAnchorWX = sEdSelOrigPivX + aLX * rcs - aLY * rsn;
+				sEdSelAnchorWY = sEdSelOrigPivY + aLX * rsn + aLY * rcs;
+				const float dcs = cosf(-sEdSelOrigRot), dsn = sinf(-sEdSelOrigRot);
+				const float sdX = ppx - sEdSelOrigPivX, sdY = ppy - sEdSelOrigPivY;
+				sEdSelStartLX = sdX * dcs - sdY * dsn;
+				sEdSelStartLY = sdX * dsn + sdY * dcs;
 			}
 		}
 		if (sEdSelDrag > 0) {
@@ -2498,8 +3121,6 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 					sEdMarqY1 = (float)in.ty;
 				} else if (!sEdSelIds.empty()) {
 					if (sEdSelUndoPending) { edPushUndo(); sEdSelUndoPending = false; }
-					// Compute fixed start pivot from sEdSelOrigStrokes
-					float pivX = sEdSelPivotX, pivY = sEdSelPivotY;
 					if (sEdSelDrag == 1) {
 						const float du = (ppx - sEdSelDragStartX) / (float)imgW;
 						const float dv = (ppy - sEdSelDragStartY) / (float)imgH;
@@ -2512,6 +3133,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 						sEdSelDragStartY = ppy;
 						sEdSelOrigStrokes = sEdStrokes;
 					} else if (sEdSelDrag == 2) {
+						const float pivX = sEdSelOrigPivX, pivY = sEdSelOrigPivY;
 						const float ang = atan2f((in.ty - (sy + pivY * (sh / imgH))), (in.tx - (sx + pivX * (sw / imgW))));
 						const float dAng = ang - sEdSelDragStartAng;
 						const float cs = cosf(dAng), sn = sinf(dAng);
@@ -2529,34 +3151,56 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 							sEdStrokes[id].rot = o.rot + dAng;
 						}
 						sEdSelRot = sEdSelOrigRot + dAng;
-					} else if (sEdSelDrag >= 3 && sEdSelDrag <= 6) {
-						// Scale in group local rotated frame
+					} else if ((sEdSelDrag >= 3 && sEdSelDrag <= 6) || (sEdSelDrag >= 8 && sEdSelDrag <= 11)) {
+						// Scale anchored from opposite corner/edge in group local rotated frame
 						const float cs = cosf(-sEdSelOrigRot), sn = sinf(-sEdSelOrigRot);
-						const float sdX = sEdSelDragStartX - pivX, sdY = sEdSelDragStartY - pivY;
-						const float cdX = ppx - pivX, cdY = ppy - pivY;
-						const float slx = sdX * cs - sdY * sn, sly = sdX * sn + sdY * cs;
-						const float clx = cdX * cs - cdY * sn, cly = cdX * sn + cdY * cs;
-						float kx = fabsf(slx) > 4.0f ? (clx / slx) : 1.0f;
-						float ky = fabsf(sly) > 4.0f ? (cly / sly) : 1.0f;
-						kx = clampf(kx, 0.15f, 6.0f);
-						ky = clampf(ky, 0.15f, 6.0f);
-						if (in.shiftHeld) { const float u = (kx + ky) * 0.5f; kx = ky = u; }
+						const float cdX = ppx - sEdSelOrigPivX, cdY = ppy - sEdSelOrigPivY;
+						const float curLX = cdX * cs - cdY * sn, curLY = cdX * sn + cdY * cs;
+						const float diagX = sEdSelStartLX - sEdSelAnchorLX;
+						const float diagY = sEdSelStartLY - sEdSelAnchorLY;
+						const float curVX = curLX - sEdSelAnchorLX;
+						const float curVY = curLY - sEdSelAnchorLY;
+						float kx = 1.0f, ky = 1.0f;
+						if (sEdSelDrag >= 3 && sEdSelDrag <= 6) {
+							if (!in.shiftHeld) {
+								// Default: crisp proportional uniform scaling anchored at opposite corner
+								const float diagLen2 = diagX * diagX + diagY * diagY;
+								float u = diagLen2 > 1.0f ? (curVX * diagX + curVY * diagY) / diagLen2 : 1.0f;
+								u = clampf(u, 0.15f, 6.0f);
+								kx = ky = u;
+							} else {
+								// Hold Shift to stretch freely
+								kx = clampf(fabsf(diagX) > 4.0f ? (curVX / diagX) : 1.0f, 0.15f, 6.0f);
+								ky = clampf(fabsf(diagY) > 4.0f ? (curVY / diagY) : 1.0f, 0.15f, 6.0f);
+							}
+						} else if (sEdSelDrag == 8 || sEdSelDrag == 10) {
+							ky = clampf(fabsf(diagY) > 4.0f ? (curVY / diagY) : 1.0f, 0.15f, 6.0f);
+						} else {
+							kx = clampf(fabsf(diagX) > 4.0f ? (curVX / diagX) : 1.0f, 0.15f, 6.0f);
+						}
 						const float rcs = cosf(sEdSelOrigRot), rsn = sinf(sEdSelOrigRot);
 						for (int id : sEdSelIds) {
 							const auto& o = sEdSelOrigStrokes[id];
 							float bcx, bcy;
 							edStrokeBaseCenter(o, imgW, imgH, &bcx, &bcy);
-							const float dx = (bcx + o.offU * imgW) - pivX;
-							const float dy = (bcy + o.offV * imgH) - pivY;
+							const float dx = (bcx + o.offU * imgW) - sEdSelAnchorWX;
+							const float dy = (bcy + o.offV * imgH) - sEdSelAnchorWY;
 							const float lx = (dx * cs - dy * sn) * kx;
 							const float ly = (dx * sn + dy * cs) * ky;
-							const float ncx = pivX + lx * rcs - ly * rsn;
-							const float ncy = pivY + lx * rsn + ly * rcs;
+							const float ncx = sEdSelAnchorWX + lx * rcs - ly * rsn;
+							const float ncy = sEdSelAnchorWY + lx * rsn + ly * rcs;
 							sEdStrokes[id].offU = (ncx - bcx) / (float)imgW;
 							sEdStrokes[id].offV = (ncy - bcy) / (float)imgH;
 							sEdStrokes[id].scaleX = clampf(o.scaleX * kx, 0.15f, 6.0f);
 							sEdStrokes[id].scaleY = clampf(o.scaleY * ky, 0.15f, 6.0f);
 						}
+						// Live-updating gizmo bounding box so handles hug the item continuously while dragging
+						const float nPivLX = -sEdSelAnchorLX * kx;
+						const float nPivLY = -sEdSelAnchorLY * ky;
+						sEdSelPivotX = sEdSelAnchorWX + nPivLX * rcs - nPivLY * rsn;
+						sEdSelPivotY = sEdSelAnchorWY + nPivLX * rsn + nPivLY * rcs;
+						sEdSelHW = fmaxf(8.0f, sEdSelOrigHW * kx);
+						sEdSelHH = fmaxf(8.0f, sEdSelOrigHH * ky);
 					}
 					sEdMarkupDirty = true;
 					sEdExpEstDirty = true;
@@ -2586,7 +3230,33 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 		}
 	}
 
-	if (sEdTool == PT_MARKUP && sEdMarkupKind != MK_TEXT && sEdMarkupKind != MK_SELECT && inCanvas) {
+	// Real carve/split Eraser (never pushes MK_ERASER mask strokes; skips MK_TEXT)
+	if (sEdTool == PT_MARKUP && sEdMarkupKind == MK_ERASER) {
+		const float eraseRad = std::max(2.0f, sEdBrushSize * 0.6f * ((float)imgW / 1000.0f));
+		if (tap && inCanvas) {
+			sEdErasing = true;
+			sEdEraseUndoPending = true;
+			sEdEraseLastX = ppx;
+			sEdEraseLastY = ppy;
+			edApplyEraserAt(ppx, ppy, eraseRad, imgW, imgH);
+			finish();
+			return;
+		}
+		if (sEdErasing) {
+			if (in.touching) {
+				edApplyEraserSeg(sEdEraseLastX, sEdEraseLastY, ppx, ppy, eraseRad, imgW, imgH);
+				sEdEraseLastX = ppx;
+				sEdEraseLastY = ppy;
+			} else {
+				sEdErasing = false;
+				sEdEraseUndoPending = false;
+			}
+			finish();
+			return;
+		}
+	}
+
+	if (sEdTool == PT_MARKUP && sEdMarkupKind != MK_TEXT && sEdMarkupKind != MK_SELECT && sEdMarkupKind != MK_ERASER && inCanvas) {
 		if (tap) {
 			edPushUndo();
 			MarkupStroke st;
@@ -2602,7 +3272,7 @@ static void updatePhotoEditor(const Input& in, bool wasTouching) {
 	if (sEdDrawingStroke) {
 		if (in.touching && !sEdStrokes.empty()) {
 			auto& st = sEdStrokes.back();
-			if (st.kind == MK_PENCIL || st.kind == MK_HIGHLIGHT || st.kind == MK_ERASER) {
+			if (st.kind == MK_PENCIL || st.kind == MK_HIGHLIGHT) {
 				const auto& lp = st.pts.back();
 				if (fabsf(lp.u - u) + fabsf(lp.v - v) > 0.002f) {
 					st.pts.push_back({u, v});

@@ -83,6 +83,7 @@ void saveDefaults(bool keepScores, int section) {
 		gSave.menuTrack = gSave.gameTrack = 0;
 		gSave.beatLatency = 100;
 		gSave.bossMusic = 1;
+		gSave.spatialAudio = 0;
 	}
 	if (section == SEC_ALL || section == SEC_VISUALS) {
 		// A New 3DS gets the full look. An Old 3DS starts on the settings it can hold 60 with.
@@ -103,7 +104,7 @@ void saveDefaults(bool keepScores, int section) {
 		gSave.maxFps = 0;
 		gSave.hdrOn = 0;
 		gSave.hdrPeakNits = 400;
-		gSave.hdrPaperWhite = 200;
+		gSave.hdrPaperWhite = 160;
 		gSave.hdrBlacks = 50;
 		gSave.hdrWhites = 50;
 		PORT_RESET_VISUALS
@@ -151,6 +152,8 @@ void saveDefaults(bool keepScores, int section) {
 		gSave.rawMouse = 0;
 		gSave.audioLatency = 0;
 		gSave.lbPlatform = 0;
+		gSave.edDarkTheme = 0;
+		gSave.edPreviewQual = 0;
 	}
 }
 

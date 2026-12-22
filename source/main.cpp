@@ -1553,10 +1553,12 @@ static const Row kMixerRows[] = {
 	{ROW_CHOICE, "Sides Only", &gSave.mixer[MIX_SIDES], 0, 1, kOffOn, 0, 0, ACT_NONE, "Fruit only comes in", "from the left and right."},
 };
 static const char* const kAudioLatencyNames[] = {"Normal", "Low", "Safe"};
+static const char* const kSpatialAudioNames[] = {"Subtle", "Full", "Off"};
 static Row kAudioRows[] = {
 	{ROW_SLIDER, "Sound Effects", &gSave.sfx, 0, 100, nullptr, 0, 100, ACT_NONE, "Slices, combos and bombs.", ""},
 	{ROW_SLIDER, "Music", &gSave.music, 0, 100, nullptr, 0, 100, ACT_NONE, "Menu and game music.", ""},
 	{ROW_SLIDER, "Menu Sounds", &gSave.menuSfx, 0, 100, nullptr, 0, 100, ACT_NONE, "The tap when you press a sign.", ""},
+	{ROW_CHOICE, "Spatial Audio", &gSave.spatialAudio, 0, 2, kSpatialAudioNames, 0, 0, ACT_NONE, "Stereo panning across the playfield.", "Subtle keeps both ears balanced."},
 #if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
 	{ROW_CHOICE, "Audio Latency", &gSave.audioLatency, 0, 2, kAudioLatencyNames, 0, 0, ACT_NONE, "Low: tighter SFX on 144Hz.", "Safe: prevents crackles on slow CPUs."},
 #endif
@@ -1857,6 +1859,9 @@ static float maxScroll() {
 static float sRevertT = 0;
 static int sRevertFocus = 0;
 static const Button kRevertButtons[] = {{40, 150, 110, 44, "Keep"}, {170, 150, 110, 44, "Undo"}};
+static bool sHdrRestartPrompt = false;
+static int sHdrRestartFocus = 0;
+static const Button kHdrRestartButtons[] = {{40, 150, 110, 44, "Restart"}, {170, 150, 110, 44, "Not Now"}};
 static void refreshResolutions() {
 	for (Row& r : kVisualMoreRows)
 		if (r.value == &port::gResChoice) r.hi = (u8)(port::resolutionCount() - 1);
@@ -1970,7 +1975,13 @@ static void changedSetting(const Row& r) {
 	if (r.value == &gSave.windowMode) refreshResolutions();
 	if (r.value == &gSave.vsync) port::applyVsync();
 #if !PORT_ANDROID && !PORT_WEB
-	if (r.value == &gSave.hdrOn) port::applyHdr();
+	if (r.value == &gSave.hdrOn) {
+		port::applyHdr();
+		if (port::hdrSupported()) {
+			sHdrRestartPrompt = (gSave.hdrOn != (gfx::hdrActive() ? 1 : 0));
+			sHdrRestartFocus = 0;
+		}
+	}
 	if (r.value == &gSave.rawMouse) port::applyRawMouse();
 	if (r.value == &gSave.audioLatency) port::applyAudioLatency();
 #endif
@@ -2811,6 +2822,24 @@ static void updateSection(const Input& in, bool wasTouching) {
 	int& focus = sFocus[SCREEN_SECTION];  // -1 is the back arrow
 
 #if PORT_HAS_DISPLAY
+	if (sHdrRestartPrompt) {
+		int t = touchButtons(kHdrRestartButtons, 2, in, wasTouching, sHdrRestartFocus);
+		if (in.repeat & (KEY_LEFT | KEY_RIGHT)) sHdrRestartFocus ^= 1;
+		if (in.down & KEY_A) t = sHdrRestartFocus;
+		if (in.down & KEY_B) t = 1;
+		if (t >= 0) {
+			saveWrite();
+			sDirty = false;
+			sHdrRestartPrompt = false;
+			sHdrRestartFocus = 0;
+			if (t == 0) {
+				port::restartApp();
+			} else {
+				audio::click();
+			}
+		}
+		return;
+	}
 	if (sRevertT > 0) {
 		int t = touchButtons(kRevertButtons, 2, in, wasTouching, sRevertFocus);
 		if (in.repeat & (KEY_LEFT | KEY_RIGHT)) sRevertFocus ^= 1;
@@ -5461,24 +5490,53 @@ static void drawBossTestTop();
 
 static void drawHdrCalibrateTop() {
 	gfx::setDepth(0.2f);
-	gfx::rect(0, 0, 400, 240, rgba(8, 8, 12, 255));
+	gfx::rect(0, 0, 400, 240, rgba(10, 12, 18, 255));
 	gfx::text("HDR CALIBRATION", 200, 12, 0.50f, COL_ACCENT, ALIGN_CENTER);
-	const int bStep = (int)clampf(4 + (gSave.hdrBlacks / 100.0f) * 28.0f, 0, 40);
-	gfx::rect(28, 52, 108, 72, rgba(0, 0, 0, 255));
-	gfx::rect(52, 72, 60, 32, rgba((u8)bStep, (u8)bStep, (u8)bStep, 255));
-	gfx::text("BLACKS", 82, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
-	const int pwVal = (int)clampf(140 + (gSave.hdrPaperWhite - 80) * 0.25f, 120, 255);
-	gfx::rect(146, 52, 108, 72, rgba(40, 44, 52, 255));
-	gfx::rect(166, 68, 68, 40, rgba((u8)pwVal, (u8)pwVal, (u8)pwVal, 255));
-	gfx::text("PAPER WHITE", 200, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
-	gfx::rect(264, 52, 108, 72, rgba(220, 220, 225, 255));
-	const int wStep = (int)clampf(235 + (gSave.hdrWhites / 100.0f) * 20.0f, 220, 255);
-	gfx::rect(288, 72, 60, 32, rgba((u8)wStep, (u8)wStep, (u8)wStep, 255));
-	gfx::text("WHITES / PEAK", 318, 130, 0.34f, COL_CREAM, ALIGN_CENTER);
+	gfx::text(gfx::hdrActive() ? "HDR ACTIVE" : "SDR PREVIEW", 200, 32, 0.30f, gfx::hdrActive() ? rgba(96, 224, 130, 255) : COL_DIM, ALIGN_CENTER);
+	// Left: Shadow Depth test swatch.
+	const float blkRatio = clampf(gSave.hdrBlacks / 100.0f, 0.0f, 1.0f);
+	const u8 bgB = (u8)clampf(4 + blkRatio * 18.0f, 0, 32);
+	const u8 inB = (u8)clampf(bgB + 10 + blkRatio * 14.0f, 8, 56);
+	gfx::rect(20, 56, 112, 82, rgba(bgB, bgB, (u8)(bgB + 2), 255));
+	gfx::rect(46, 78, 60, 38, rgba(inB, inB, (u8)(inB + 2), 255));
+	gfx::text("SHADOWS", 76, 144, 0.30f, COL_CREAM, ALIGN_CENTER);
+	// Middle: Game Brightness miniature board preview.
+	gfx::rect(144, 56, 112, 82, rgba(24, 30, 42, 255));
+	gfx::sign(sprites_plank_idx, 154, 74, 92, 46, COL_PLANK);
+	gfx::text("UI", 200, 88, 0.44f, WHITE, ALIGN_CENTER);
+	gfx::text("BRIGHTNESS", 200, 144, 0.30f, COL_CREAM, ALIGN_CENTER);
+	// Right: HDR Peak Highlights patch using real scRGB luminance scaling.
+	gfx::rect(268, 56, 112, 82, rgba(190, 194, 204, 255));
+	gfx::setHdrTestScale(gfx::hdrActive() ? gfx::hdrPeakScale() : 0.0f);
+	gfx::rect(294, 78, 60, 38, rgba(255, 255, 255, 255));
+	gfx::setHdrTestScale(0.0f);
+	gfx::text("PEAK", 324, 144, 0.30f, COL_CREAM, ALIGN_CENTER);
 	char info[96];
-	snprintf(info, sizeof info, "Peak %u nits  Paper White %u nits  %s", (unsigned)gSave.hdrPeakNits, (unsigned)gSave.hdrPaperWhite, gfx::hdrActive() ? "HDR ACTIVE" : "SDR PREVIEW");
-	fitText(info, 200, 166, 0.34f, 360, COL_DIM, ALIGN_CENTER);
-	gfx::text("Adjust until inner squares are barely visible.", 200, 192, 0.32f, COL_CREAM, ALIGN_CENTER);
+	snprintf(info, sizeof info, "Game %u nits   Peak %u nits   Shadow %u%%",
+	         (unsigned)gSave.hdrPaperWhite, (unsigned)gSave.hdrPeakNits, (unsigned)gSave.hdrBlacks);
+	fitText(info, 200, 174, 0.33f, 368, COL_ACCENT, ALIGN_CENTER);
+	gfx::text("Drag sliders or use Left / Right.", 200, 198, 0.30f, COL_DIM, ALIGN_CENTER);
+}
+
+static float hdrSliderFrac(int idx) {
+	if (idx == 0) return clampf((gSave.hdrPaperWhite - 80.0f) / 240.0f, 0.0f, 1.0f);
+	if (idx == 1) return clampf((gSave.hdrPeakNits - 200.0f) / 1300.0f, 0.0f, 1.0f);
+	return clampf(gSave.hdrBlacks / 100.0f, 0.0f, 1.0f);
+}
+
+static void hdrSetSliderFrac(int idx, float t) {
+	t = clampf(t, 0.0f, 1.0f);
+	if (idx == 0) {
+		int v = 80 + (int)(t * 240.0f + 5.0f) / 10 * 10;
+		gSave.hdrPaperWhite = (u16)clampf((float)v, 80.0f, 320.0f);
+	} else if (idx == 1) {
+		int v = 200 + (int)(t * 1300.0f + 25.0f) / 50 * 50;
+		gSave.hdrPeakNits = (u16)clampf((float)v, 200.0f, 1500.0f);
+	} else if (idx == 2) {
+		int v = (int)(t * 100.0f + 2.5f) / 5 * 5;
+		gSave.hdrBlacks = (u8)clampf((float)v, 0.0f, 100.0f);
+	}
+	gSave.hdrWhites = 50;
 }
 
 static void drawHdrCalibrateBottom() {
@@ -5486,80 +5544,105 @@ static void drawHdrCalibrateBottom() {
 	drawHeader("HDR Calibrate");
 	char line[64];
 	const int sel = sFocus[SCREEN_HDR_CALIBRATE];
-	const char* labels[5] = {"Peak Nits", "Paper White", "Blacks", "Whites", "Reset Defaults"};
-	for (int i = 0; i < 5; i++) {
-		const float y = 58.0f + i * 32.0f;
+	const char* labels[4] = {"Game Brightness", "HDR Peak Highlights", "Shadow Depth", "Reset Defaults"};
+	for (int i = 0; i < 3; i++) {
+		const float y = 52.0f + i * 44.0f;
 		const bool foc = (sel == i);
-		gfx::sign(foc ? sprites_plank_focus_idx : sprites_plank_idx, 24, y, 272, 26, foc ? COL_ACCENT : COL_PLANK);
-		gfx::text(labels[i], 36, y + 6, 0.34f, foc ? WHITE : COL_CREAM);
-		if (i == 0) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrPeakNits);
-		else if (i == 1) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrPaperWhite);
-		else if (i == 2) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrBlacks);
-		else if (i == 3) snprintf(line, sizeof line, "%u", (unsigned)gSave.hdrWhites);
-		else line[0] = 0;
-		if (line[0]) gfx::text(line, 282, y + 6, 0.34f, foc ? WHITE : COL_ACCENT, ALIGN_RIGHT);
+		gfx::sign(foc ? sprites_plank_focus_idx : sprites_plank_idx, 18, y, 284, 38, foc ? COL_ACCENT : COL_PLANK);
+		gfx::text(labels[i], 36, y + 6, 0.30f, foc ? WHITE : COL_CREAM);
+		if (i == 0) snprintf(line, sizeof line, "%u nits", (unsigned)gSave.hdrPaperWhite);
+		else if (i == 1) snprintf(line, sizeof line, "%u nits", (unsigned)gSave.hdrPeakNits);
+		else snprintf(line, sizeof line, "%u%%", (unsigned)gSave.hdrBlacks);
+		gfx::text(line, 282, y + 6, 0.30f, foc ? WHITE : COL_ACCENT, ALIGN_RIGHT);
+		// Draggable horizontal slider track + fill + thumb (clear of wooden sign rivets).
+		const float tx0 = 36.0f, tw = 246.0f, ty = y + 23.0f, th = 6.0f;
+		const float frac = hdrSliderFrac(i);
+		const float kx = tx0 + frac * tw;
+		gfx::rect(tx0, ty, tw, th, rgba(16, 20, 28, 220));
+		gfx::rect(tx0, ty, frac * tw, th, foc ? WHITE : COL_ACCENT);
+		gfx::rect(kx - 5.0f, ty - 4.0f, 10.0f, th + 8.0f, rgba(20, 24, 34, 240));
+		gfx::rect(kx - 4.0f, ty - 3.0f, 8.0f, th + 6.0f, foc ? WHITE : rgba(240, 244, 252, 255));
 	}
+	const bool rfoc = (sel == 3);
+	gfx::sign(rfoc ? sprites_plank_focus_idx : sprites_plank_idx, 60, 190, 200, 32, rfoc ? COL_ACCENT : COL_PLANK);
+	gfx::text(labels[3], 160, 198, 0.38f, rfoc ? WHITE : COL_CREAM, ALIGN_CENTER);
 }
 
+static int sHdrDragRow = -1;
+static void hdrApplyLive() {
+#if PORT_HAS_DISPLAY && !PORT_ANDROID && !PORT_WEB
+	port::applyHdr();
+#endif
+}
 static void updateHdrCalibrate(const Input& in) {
 	if (in.down & KEY_B) {
+		sHdrDragRow = -1;
 		audio::click();
 		saveWrite();
 		goTo(SCREEN_SECTION, -1);
 		return;
 	}
 	int& sel = sFocus[SCREEN_HDR_CALIBRATE];
-	if (in.repeat & KEY_UP) { sel = (sel + 4) % 5; audio::click(); }
-	if (in.repeat & KEY_DOWN) { sel = (sel + 1) % 5; audio::click(); }
+	if (sel > 3) sel = 0;
+	if (in.repeat & KEY_UP) { sel = (sel + 3) % 4; audio::click(); }
+	if (in.repeat & KEY_DOWN) { sel = (sel + 1) % 4; audio::click(); }
 	int dir = 0;
 	if (in.repeat & KEY_LEFT) dir = -1;
 	if (in.repeat & KEY_RIGHT) dir = 1;
-	if (dir != 0) {
-		if (sel == 0) gSave.hdrPeakNits = (u16)clampf(gSave.hdrPeakNits + dir * 50, 200, 2000);
-		else if (sel == 1) gSave.hdrPaperWhite = (u16)clampf(gSave.hdrPaperWhite + dir * 10, 80, 500);
+	if (dir != 0 && sel < 3) {
+		if (sel == 0) gSave.hdrPaperWhite = (u16)clampf(gSave.hdrPaperWhite + dir * 10, 80, 320);
+		else if (sel == 1) gSave.hdrPeakNits = (u16)clampf(gSave.hdrPeakNits + dir * 50, 200, 1500);
 		else if (sel == 2) gSave.hdrBlacks = (u8)clampf(gSave.hdrBlacks + dir * 5, 0, 100);
-		else if (sel == 3) gSave.hdrWhites = (u8)clampf(gSave.hdrWhites + dir * 5, 0, 100);
+		gSave.hdrWhites = 50;
+		hdrApplyLive();
 		audio::click();
 		sDirty = true;
 	}
-	if ((in.down & KEY_A) && sel == 4) {
+	if ((in.down & KEY_A) && sel == 3) {
+		gSave.hdrPaperWhite = 160;
 		gSave.hdrPeakNits = 400;
-		gSave.hdrPaperWhite = 200;
 		gSave.hdrBlacks = 50;
 		gSave.hdrWhites = 50;
+		hdrApplyLive();
 		audio::play(SFX_GOLD, 0.7f);
 		sDirty = true;
 	}
 	if (in.touching && !sWasTouching) {
 		if (in.tx >= 4 && in.tx <= 46 && in.ty >= 4 && in.ty <= 36) {
+			sHdrDragRow = -1;
 			audio::click();
 			saveWrite();
 			goTo(SCREEN_SECTION, -1);
 			return;
 		}
-		for (int i = 0; i < 5; i++) {
-			const float y = 58.0f + i * 32.0f;
-			if (in.tx >= 24 && in.tx <= 296 && in.ty >= y && in.ty <= y + 26) {
+		for (int i = 0; i < 3; i++) {
+			const float y = 52.0f + i * 44.0f;
+			if (in.tx >= 18 && in.tx <= 302 && in.ty >= y && in.ty <= y + 38) {
 				sel = i;
-				if (i == 4) {
-					gSave.hdrPeakNits = 400;
-					gSave.hdrPaperWhite = 200;
-					gSave.hdrBlacks = 50;
-					gSave.hdrWhites = 50;
-					audio::play(SFX_GOLD, 0.7f);
-					sDirty = true;
-				} else {
-					const int side = in.tx < 180 ? -1 : 1;
-					if (i == 0) gSave.hdrPeakNits = (u16)clampf(gSave.hdrPeakNits + side * 50, 200, 2000);
-					else if (i == 1) gSave.hdrPaperWhite = (u16)clampf(gSave.hdrPaperWhite + side * 10, 80, 500);
-					else if (i == 2) gSave.hdrBlacks = (u8)clampf(gSave.hdrBlacks + side * 5, 0, 100);
-					else if (i == 3) gSave.hdrWhites = (u8)clampf(gSave.hdrWhites + side * 5, 0, 100);
-					audio::click();
-					sDirty = true;
-				}
+				sHdrDragRow = i;
+				hdrSetSliderFrac(i, (in.tx - 36.0f) / 246.0f);
+				hdrApplyLive();
+				audio::click(0.5f);
+				sDirty = true;
 				break;
 			}
 		}
+		if (sHdrDragRow < 0 && in.tx >= 60 && in.tx <= 260 && in.ty >= 190 && in.ty <= 222) {
+			sel = 3;
+			gSave.hdrPaperWhite = 160;
+			gSave.hdrPeakNits = 400;
+			gSave.hdrBlacks = 50;
+			gSave.hdrWhites = 50;
+			hdrApplyLive();
+			audio::play(SFX_GOLD, 0.7f);
+			sDirty = true;
+		}
+	} else if (in.touching && sHdrDragRow >= 0) {
+		hdrSetSliderFrac(sHdrDragRow, (in.tx - 36.0f) / 246.0f);
+		hdrApplyLive();
+		sDirty = true;
+	} else if (!in.touching) {
+		sHdrDragRow = -1;
 	}
 }
 
@@ -6509,6 +6592,14 @@ static void drawBottomContent(Screen screen) {
 				}
 			}
 #if PORT_HAS_DISPLAY
+			if (sHdrRestartPrompt && screen == sScreen) {
+				gfx::rect(0, 0, 320, 240, rgba(30, 18, 10, 170));
+				gfx::sign(sprites_plank_idx, 20, 60, 280, 146, COL_PLANK);
+				gfx::text("Restart Required", 160, 74, 0.54f, COL_ACCENT, ALIGN_CENTER);
+				gfx::text("Restart now to apply your", 160, 106, 0.36f, COL_CREAM, ALIGN_CENTER);
+				gfx::text("HDR display setting?", 160, 122, 0.36f, COL_CREAM, ALIGN_CENTER);
+				for (int i = 0; i < 2; i++) drawSign(kHdrRestartButtons[i], kHdrRestartButtons[i].label, sHdrRestartFocus == i, sPressed == i, 0.48f);
+			}
 			if (sRevertT > 0 && screen == sScreen) {
 				gfx::rect(0, 0, 320, 240, rgba(30, 18, 10, 170));
 				gfx::sign(sprites_plank_idx, 20, 60, 280, 146, COL_PLANK);

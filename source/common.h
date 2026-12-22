@@ -177,7 +177,10 @@ struct Settings {
 	u16 bossWins[8];        // per boss, times beaten in any mode (Fruit Journal and its coin milestones)
 	u16 rushBestSecs;       // Boss Rush: the fastest clear, in seconds, 0 = never cleared
 	u32 bossTracksFound;    // bit i: Shop track i has been discovered in Orchard Blast or Boss Rush
-	u8 reserved12[8];       // later 1.2.x fields take bytes from here
+	u8 spatialAudio;        // 0 Subtle (~42% max pan), 1 Full (~72%), 2 Off (centered)
+	u8 edDarkTheme;         // 0 Light Studio theme (Sun icon), 1 Dark Charcoal Slate (Moon icon)
+	u8 edPreviewQual;       // 0 100% native, 1 75%, 2 50%
+	u8 reserved12[5];       // later fields take bytes from here
 	// 2.0 Endless, Online Leaderboards & 3DS StreetPass (appended cleanly so pre-2.0 saves keep defaults).
 	u16 endlessBestRoom;     // Orchard Blast Endless: highest room conquered
 	u16 endlessBestLevel;    // highest level reached in Endless
@@ -205,7 +208,7 @@ struct Settings {
 	u8 maxFps;               // 0 Display (Hz-3), 1 60, 2 120, 3 144, 4 165, 5 240, 6 Unlimited
 	u8 hdrOn;                // 0 off (default), 1 on (DirectX/Vulkan + OS HDR only)
 	u16 hdrPeakNits;         // default 400 (200..2000)
-	u16 hdrPaperWhite;       // default 200 (80..500)
+	u16 hdrPaperWhite;       // default 160 (80..320)
 	u8 hdrBlacks;            // default 50 (0..100)
 	u8 hdrWhites;            // default 50 (0..100)
 	u8 rawMouse;             // 0 off, 1 on (desktop raw mouse input)
@@ -271,8 +274,15 @@ struct Input {
 	u8 editorCmd;                         // 1=undo, 2=redo, 4=compareHeld, 8=zoomIn, 16=zoomOut, 32=esc
 };
 
-// Sound pans with position on the field.
-inline float fieldPan(float x) { return (x - kFieldW * 0.5f) / 200.0f; }
+// Sound pans with position on the field, normalized to actual playfield width and capped per Spatial Audio setting.
+inline float fieldPan(float x) {
+	if (gSave.spatialAudio == 2) return 0.0f;
+	const float halfW = kFieldW * 0.5f > 1.0f ? kFieldW * 0.5f : 200.0f;
+	float n = (x - halfW) / halfW;
+	if (n < -1.0f) n = -1.0f;
+	else if (n > 1.0f) n = 1.0f;
+	return n * (gSave.spatialAudio == 1 ? 0.72f : 0.42f);
+}
 
 // ---------------------------------------------------------------- accessibility
 // Read by drawing and game code. applyAccessibility() refreshes the drawing flags after a change.

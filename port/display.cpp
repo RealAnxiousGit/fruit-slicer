@@ -268,11 +268,7 @@ const char* hdrDisabledReason2() {
 }
 
 void applyHdr() {
-	if (!hdrSupported()) return;
-	// Full HDR swapchain colorspace is negotiated at renderer creation; notify player when toggling live.
-	if (gSave.hdrOn != (gfx::hdrActive() ? 1 : 0)) {
-		setNotice("Restart the game to apply HDR mode.");
-	}
+	// Live HDR restart prompt is handled directly in main.cpp; paper/peak scales apply immediately.
 }
 
 // V-Sync uses interval 1 (native monitor refresh rate, e.g. 144 Hz). Max Framerate stays active alongside
