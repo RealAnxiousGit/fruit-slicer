@@ -2,7 +2,7 @@
 
 A free, fan-made fruit-slicing arcade game for Windows, Linux, Android, and Web (playable in your browser on itch.io). Swipe to cut fruit out of the air, chain combos, draft roguelike upgrades, battle seeded bosses, and stay away from the bombs. A two-screen version for the Nintendo 3DS lives at [fruit-slicer-3ds](https://github.com/RealAnxiousGit/fruit-slicer-3ds), built from the same game code.
 
-**Version 2.1.0.** Tested on Windows 11, Linux, Android, WebAssembly/WebGL2, and Nintendo 3DS.
+**Version 2.2.0.** Tested on Windows 11, Linux, Android, WebAssembly/WebGL2, and Nintendo 3DS.
 
 All screenshots are from the Linux version.
 
@@ -55,7 +55,8 @@ The Linux builds need glibc 2.35 or newer, which means Ubuntu 22.04 or newer or 
 | Escape | Pause, and go back one menu. Hold it for 3 seconds on the title to quit. |
 | Arrow keys or WASD | Move the selector, change a setting |
 | Enter or Space | Select |
-| F2 | Save screenshot to Pictures/Fruit Slicer/Screenshots |
+| F2 | Save screenshot to Pictures/Fruit Slicer/Screenshots (Windows and Linux) |
+| R | Quick Restart on Pause or Result |
 | F11 or Alt+Enter | Fullscreen |
 
 | Android | Action |
@@ -124,7 +125,7 @@ Pick a Game shows six signs a page. The arrows beside the signs, left and right,
 
 ## Coins, Shop, Records and Mods
 
-**Records:** a dedicated hub right next to Shop and Options housing **Stats**, **Fruit Journal**, **Appearance** (Boards, Fruit Skins, Splats, Blade Trails, Blades, plus 4 free Oscilloscope styles: `Rainbow`, `Simple White`, `Simple Green`, and `Bloomin' Blue`), **Radio** (full-track preview & equip music gallery with Grid/List toggle, live search bar, and `Tab`/`Select` live Oscilloscope visualizer), and **Achievements** (31 platform achievements with wide-banner slide-in toasts, Shop coin rewards, and silent retroactive unlocks for 2.0.0 saves).
+**Records:** a dedicated hub right next to Shop and Options housing **Stats**, **Fruit Journal**, **Appearance** (Boards, Fruit Skins, Splats, Blade Trails, Blades, plus 4 free Oscilloscope styles: `Rainbow`, `Simple White`, `Simple Green`, and `Bloomin' Blue`), **Radio** (full-track preview & equip music gallery with Grid/List toggle, live search bar, Favorites star / `FAVS` filter / Favorites shuffle, and `Tab`/`Select` live Oscilloscope visualizer), **Achievements** (31 platform achievements with wide-banner slide-in toasts, Shop coin rewards, and silent retroactive unlocks for 2.0.0 saves), and on Windows and Linux **Gallery** (3-column `F2` screenshot browser with viewer zoom/pan, multi-select, right-click actions, and a built-in Photo Editor with Crop, Markup, Free Transform, Text, Filters, Color Correction, and 16-bit HDR PNG / 8-bit PNG, JPEG, or WebP export).
 
 **Mods:** supports extracted folder mods and `.zip` archives (`modTemplate.zip` included in `mods/`), priority reordering, enable/disable toggles, and a browser `.zip` **Import** button saved in IndexedDB.
 
@@ -132,7 +133,7 @@ Pick a Game shows six signs a page. The arrows beside the signs, left and right,
 
 **Shop:** spend coins on board themes (Night Picnic, Beach Towel, Kitchen Counter, Snowfall, Autumn Leaves, Pumpkin Patch, Spring Blossom, Bamboo Mat), blade trails (Ink, Flame, Rainbow, Ribbon, Sparkle, Comet, Sunset, Candy Cane, Aurora), splat colours, fruit skins (Solid Gold, Clear Glass, and Holographic) and recorded/boss songs. Each tab shows six items; scroll for the rest. Items are tried on while selected, and bought items are equipped from the Shop or Options. A song plays for 8 seconds, then your own music comes back; Use puts it on as both the Menu and the Game Music.
 
-**Online Leaderboards & Stats:** submit personal bests with a 6-character tag across all 14 modes on Windows, Linux, Android, Web, and 3DS. Stats tracks fruit sliced, coins earned, time played, favourite mode, longest combo, Daily streak, Best Room in Orchard Blast, and Global Top 100 rankings.
+**Online Leaderboards & Stats:** submit personal bests with a 6-character tag across all 14 modes on Windows, Linux, Android, Web, and 3DS. Stats tracks fruit sliced, coins earned, time played, favourite mode, longest combo, Daily streak, Best Room in Orchard Blast, and Global Top 100 rankings with a platform filter (`ALL`, `PC`, `WEB`, `AND`, `3DS`). Orchard Blast also shows your run seed, supports custom unranked seeds, and displays a Pause Run Summary card.
 
 **Slow motion:** a 10-fruit swipe slows time for a moment. Calm Effects turns it off.
 
@@ -142,10 +143,10 @@ Each sign shows the main settings. Fine tuning and resets are on the Advanced pa
 
 | Section | Settings |
 | --- | --- |
-| Audio | Sound Effects, Music and Menu Sounds sliders. Menu Music, Game Music and Boss Music each choose Auto/Off or a track (including Custom Music). Latency Test and Beat Timing. |
-| Visuals and Display | Art Style (3D Models or 2D Stickers), Board, Blade, Trail, Display Mode (windowed, borderless or fullscreen) and Graphics: Performance, Quality or Beautiful. **Advanced Graphics:** Resolution with a revert countdown, V-Sync, Renderer, Textures (up to Ultra on Windows and Linux), Shadows, Ambient Occlusion, Bloom, Render Scale, Effects (None, Low, Simple, Full), 3D Detail, Slice Style, Transitions and Seasonal Boards. Android has no Display Mode or Resolution. |
-| Gameplay and Controls | Difficulty (Easy, Normal, Hard, Insane), Misses Allowed, Stick Slicing (Hold or Flick), Point Speed and Vibration. **Advanced Gameplay:** Fruit Speed, Bomb Amount, Slice Forgiveness, Frenzy Drain and Snap Assist. Android adds Touch Sensitivity. |
-| Accessibility | UI Scale, Larger Text, High Contrast, Colour-blind Mode, Slice Assist, Sound Captions and, with a mouse, Slice Without Holding. **Advanced Accessibility:** Calm Effects, Screen Shake and Game Speed. |
+| Audio | Sound Effects, Music and Menu Sounds sliders. Spatial Audio (`Subtle`, `Full`, `Off`). Menu Music, Game Music and Boss Music each choose Auto/Off or a track (including Custom Music). Latency Test, Beat Timing, and desktop Audio Latency (`Low`, `Normal`, `Safe`). |
+| Visuals and Display | Art Style (3D Models or 2D Stickers), Board, Blade, Trail, Performance HUD, Display Mode (windowed, borderless or fullscreen) and Graphics: Performance, Quality or Beautiful. **Advanced Graphics:** Resolution with a revert countdown, V-Sync, Max Framerate (including `Display (Hz - 3)`), High Dynamic Range and Calibrate (Windows and Linux, DirectX/Vulkan), Motion Blur (`Off`, `Subtle`, `Strong`), Renderer, Textures (up to Ultra on Windows and Linux), Shadows, Ambient Occlusion, Bloom, Render Scale, Effects (None, Low, Simple, Full), 3D Detail, Slice Style, Transitions and Seasonal Boards. Android has no Display Mode or Resolution. |
+| Gameplay and Controls | Difficulty (Easy, Normal, Hard, Insane), Misses Allowed, Stick Slicing (Hold or Flick), Point Speed, Vibration, and desktop Raw Mouse Input. **Advanced Gameplay:** Fruit Speed, Bomb Amount, Slice Forgiveness, Frenzy Drain and Snap Assist. Android adds Touch Sensitivity. |
+| Accessibility | Display-aware UI Scale (`Auto`, `75%`, `85%`, `100%`, `125%`, `150%`, decoupled from fruit size), Larger Text, High Contrast, Colour-blind Mode, Slice Assist, Sound Captions and, with a mouse, Slice Without Holding. **Advanced Accessibility:** Calm Effects, Screen Shake and Game Speed. |
 | Scores and Data | Check for Updates, Check Now, and reset scores or everything. |
 
 **Ultra textures** (Windows and Linux): signs, text, the logo, the boards and the 3D fruit skins drawn again for 4K screens, about 46 MB of the download. Only Ultra loads them; Low, Medium and High use the regular art.
@@ -188,7 +189,7 @@ cd android
 
 - **Shared game:** `source/` holds the rules, menus, scoring and cutting, and is kept byte-for-byte the same as in the 3DS repo. `port/` holds what is specific to this version. `shared-files.txt` lists the shared files, and `scripts/sync-shared.py` copies changes across and flags any drift.
 - **Rendering:** SDL 3's renderer with batched triangles. 3D fruit are code-generated meshes with HD detail maps, lit and depth-sorted on the CPU, so DirectX, OpenGL and Vulkan all share one code path.
-- **Timing:** the game advances 60 steps per second of real time, however fast frames can be shown.
+- **Timing:** gameplay simulation runs at a fixed 60 steps per second while rendering interpolates smoothly up to your display refresh rate (144Hz+) with render-rate blade sampling.
 - **Slicing:** in 3D with Exact slices, a cut really splits the mesh along your swipe and caps it with a coloured face. Otherwise each fruit uses ready-made halves. Android's Frenzy always uses ready-made halves and throws a little less.
 - **Memory:** fruit, halves, particles, splats, popups and spawn queues live in fixed pools, so gameplay never allocates memory for them. A phone with under 3 GB of RAM loads pictures at half size and starts on 2D stickers with lighter effects. 3D is still in Options.
 

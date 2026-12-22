@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.2.0
+
+**High Refresh Rate, HDR, Gallery & Photo Editor.** Saves from 2.1.0 carry over with your scores, coins, unlocks, achievements, and migrated UI scale setting intact.
+
+### New
+
+- **High Refresh Rate & Interpolation:** gameplay simulation stays locked to 60 Hz while rendering interpolates smoothly for 144Hz+ monitors with render-rate blade sampling. Added `Max Framerate` (including `Display (Hz - 3)` to stay inside G-Sync and FreeSync ranges) alongside an independent `V-Sync` toggle.
+- **High Dynamic Range (HDR) & Calibration (Windows and Linux):** DirectX and Vulkan HDR toggle in `Options -> Visuals`, paired with an interactive 3-slider calibration screen (Peak Brightness, Paper White, Blacks and Whites) and a restart prompt. Greyed out when OS HDR is off or when running OpenGL or Software.
+- **Motion Blur:** added `Off` (default), `Subtle`, and `Strong` in `Options -> Visuals` across desktop, mobile, web, and 3DS.
+- **Display-Aware UI Scale:** expanded `UI Scale` to `Auto`, `75%`, `85%`, `100%`, `125%`, and `150%`. Scales HUD and menu framing independently of fruit size and hitboxes, giving 1440p and 4K screens extra playfield headroom.
+- **Records -> Gallery (Windows and Linux):** 3-column screenshot browser reading `Pictures/Fruit Slicer/Screenshots` without file extensions. Includes a smooth photo viewer with cursor zoom and click-drag panning, `Ctrl+Click` and `Shift+Click` multi-select, and a right-click context menu (`View`, `Rename` / batch rename, `Open File Path` in OS explorer, `Edit`, `Copy` to clipboard, `Delete` with confirmation).
+- **Built-in Photo Editor (Windows and Linux):** light and dark studio layout with top-toolbar tooltips, Crop/Rotate/Flip with aspect presets (`Free`, `16:9`, `4:3`, `1:1`, `9:16`) and rule of thirds, Markup (Select with Free Transform move/scale/rotate, `Ctrl+A` select-all and `Delete`, editable Sans-Serif text boxes, brush, highlighter, carve eraser, line, arrow, and box), 10 Filters, 12 Color Correction sliders, Histogram, Fruit Slicer Stamp, Undo/Redo, Before/After compare, Zoom/Pan (middle-click or Space drag), Save Copy vs Overwrite prompt, and an Export modal (16-bit HDR PNG or 8-bit PNG/JPEG/WebP, compression slider, and native OS save dialog).
+- **Quality-of-Life & Audio:** Quick Restart (`R` on Pause and Result), Radio Favorites star with `FAVS` filter and Favorites shuffle, Beat Slice `X` calibration shortcut, Orchard Blast seed display with unranked custom seeds and a Pause Run Summary card, `Spatial Audio` (`Subtle`, `Full`, `Off`), desktop `Raw Mouse Input` and `Audio Latency` (`Low`, `Normal`, `Safe`), Online Top 100 platform filter (`ALL`, `PC`, `WEB`, `AND`, `3DS`), and extra `FX_FULL` visual polish on higher-end GPUs.
+
+### Changed & Fixed
+
+- Moved the Performance HUD toggle off `Select` into `Options -> Visuals`.
+- Made `F2` screenshot capture asynchronous to stop frame stutters, moved the camera flash after frame readback so back-to-back shots never catch the flash, and added a top-of-screen saved-path banner with proper path slashes.
+- Tightened fruit hitboxes so grazing outside a fruit no longer registers a slice.
+- Fixed `Escape` pause responsiveness on 144Hz displays, removed the 2DS `"no depth"` message and leftover StreetPass UI strings on universal builds, fixed the duplicate portrait coin counter on Web, and widened label and plank-rivet clearance on narrow portrait screens.
+
 ## 2.1.0
 
 **Records, Radio, Achievements, Mods & Orchard Blast Rebalance.** Saves from 2.0.0 carry over seamlessly and silently unlock retroactive achievements on first boot.
